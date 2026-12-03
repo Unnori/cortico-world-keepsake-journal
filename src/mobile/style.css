@@ -1,0 +1,16 @@
+@import '../ui/journal.css';
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: #fdf6f5;
+}
+
+@media (prefers-color-scheme: dark) {
+  html,
+  body {
+    background: #1a141d;
+  }
+}

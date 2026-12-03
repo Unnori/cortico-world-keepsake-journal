@@ -1,0 +1,709 @@
+{
+  "tools": [
+    {
+      "name": "kj_moment_list",
+      "description": "分页查询时光卡片及挂载待办进度。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "countdown",
+              "anniversary",
+              "recurring",
+              "event"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "to": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "recent": {
+            "type": "boolean"
+          },
+          "includeArchived": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      },
+      "tags": [
+        "read",
+        "snapshot"
+      ],
+      "summary": {
+        "zh": "分页查询时光卡片及挂载待办进度。",
+        "en": "List countdown, anniversary, birthday, recurring, and event cards with linked todo progress."
+      }
+    },
+    {
+      "name": "kj_moment_write",
+      "description": "新增、更新或删除时光卡片（倒计时/纪念日/生日/周期/日程）。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "update",
+              "delete"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "countdown",
+              "anniversary",
+              "recurring",
+              "event"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "startTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:mm或null"
+          },
+          "endTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:mm或null"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "quarterly",
+              "yearly",
+              "lunar-yearly",
+              "lunar-monthly"
+            ]
+          },
+          "lunar": {
+            "type": [
+              "boolean",
+              "object",
+              "null"
+            ],
+            "description": "true推导，对象锚点，null清空",
+            "properties": {
+              "year": {
+                "type": "integer"
+              },
+              "month": {
+                "type": "integer"
+              },
+              "day": {
+                "type": "integer"
+              },
+              "leap": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "month",
+              "day"
+            ],
+            "additionalProperties": false
+          },
+          "leadDays": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "milestoneDays": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "description": "自定里程碑天数"
+          },
+          "isBirthday": {
+            "type": "boolean",
+            "description": "生日卡(title填昵称)"
+          },
+          "birthYear": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "cascadeTodos": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "tags": [
+        "write"
+      ],
+      "summary": {
+        "zh": "新增、更新或删除倒计时、纪念日、生日、周期或日程卡片。",
+        "en": "Add, update, or delete keepsake cards (countdown, anniversary, birthday, recurring, event)."
+      }
+    },
+    {
+      "name": "kj_todo_list",
+      "description": "分页查询手账待办、todo.md 条目或留痕，可按卡片/课程筛选。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "all",
+              "journal",
+              "file",
+              "archived"
+            ]
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "linkedMomentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linkedCourseId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dueBefore": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          }
+        },
+        "required": []
+      },
+      "tags": [
+        "read",
+        "snapshot"
+      ],
+      "summary": {
+        "zh": "筛选手账待办、todo.md 条目或留痕，支持按卡片/课程筛选。",
+        "en": "List journal todos, todo.md entries, or traces by card or course."
+      }
+    },
+    {
+      "name": "kj_todo_write",
+      "description": "新增、更新、勾选或删除待办（支持 md-* 外部条目勾选与挂载）。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "update",
+              "toggle",
+              "delete"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD或null"
+          },
+          "linkedMomentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linkedCourseId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "tags": [
+        "write"
+      ],
+      "summary": {
+        "zh": "新增、更新、勾选或删除待办及外部 todo.md 条目。",
+        "en": "Add, update, toggle, or delete journal todos and linked todo.md entries."
+      }
+    },
+    {
+      "name": "kj_timetable_get",
+      "description": "查询学期作息、当日/指定日/整周展开课表（含调课）及课程详情。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "today",
+              "date",
+              "week",
+              "courses",
+              "overrides",
+              "summary"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "week": {
+            "type": "integer"
+          },
+          "courseId": {
+            "type": "string",
+            "description": "查单门课及待办"
+          },
+          "includeCancelled": {
+            "type": "boolean"
+          },
+          "includeArchived": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      },
+      "tags": [
+        "read",
+        "snapshot"
+      ],
+      "summary": {
+        "zh": "查询学期周次、展开课表（含调课）与课程详情。",
+        "en": "Query term week, resolved daily/weekly timetable with overrides, and course details."
+      }
+    },
+    {
+      "name": "kj_timetable_write",
+      "description": "配置学期作息、批量导入课程（优先 compact，缺开学日/周次/作息先核对）或删除课程。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "term",
+              "upsert",
+              "delete"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "第1周周一 YYYY-MM-DD"
+          },
+          "totalWeeks": {
+            "type": "integer"
+          },
+          "activeProfileId": {
+            "type": "string"
+          },
+          "earlyClassCutoff": {
+            "type": "string"
+          },
+          "slotsText": {
+            "type": "string",
+            "description": "08:00-08:45,08:55-09:40"
+          },
+          "confirmDefaultSlots": {
+            "type": "boolean"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slotsText": {
+                  "type": "string",
+                  "description": "08:00-08:45,..."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "compact": {
+            "type": "string",
+            "description": "多行：课程|教师|周几/节次或时段/周次/教室;...|学分|备注"
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "teacher": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "credits": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "sessions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "dayOfWeek": {
+                        "type": "integer"
+                      },
+                      "weeks": {
+                        "type": [
+                          "string",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "integer"
+                        },
+                        "description": "1-16/1-16单或周数组"
+                      },
+                      "startSlot": {
+                        "type": "integer"
+                      },
+                      "endSlot": {
+                        "type": "integer"
+                      },
+                      "startTime": {
+                        "type": "string"
+                      },
+                      "endTime": {
+                        "type": "string"
+                      },
+                      "location": {
+                        "type": "string"
+                      },
+                      "teacher": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "dayOfWeek",
+                      "weeks"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "title",
+                "sessions"
+              ]
+            }
+          },
+          "replaceAll": {
+            "type": "boolean"
+          },
+          "matchByTitle": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "cascadeTodos": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "tags": [
+        "write"
+      ],
+      "summary": {
+        "zh": "配置学期作息、批量录入/更新整学期课程或删除课程。",
+        "en": "Configure term schedules, bulk upsert courses (compact or structured), or delete a course."
+      }
+    },
+    {
+      "name": "kj_timetable_override",
+      "description": "新增、修改或删除单日调课覆盖（停课/换教室改时/加课/调休换星期）。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "upsert",
+              "delete"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cancel",
+              "modify",
+              "extra",
+              "day_swap"
+            ]
+          },
+          "courseId": {
+            "type": "string",
+            "description": "cancel留空表全天停课"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "teacher": {
+            "type": "string"
+          },
+          "startSlot": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "endSlot": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "startTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:mm或null"
+          },
+          "endTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:mm或null"
+          },
+          "color": {
+            "type": "string"
+          },
+          "followDayOfWeek": {
+            "type": "integer"
+          },
+          "followWeek": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "tags": [
+        "write"
+      ],
+      "summary": {
+        "zh": "管理单日调课覆盖（停课、换教室改时、加课或调休换星期）。",
+        "en": "Upsert or delete single-day timetable overrides (cancel, modify, extra, day swap)."
+      }
+    },
+    {
+      "name": "kj_sync_now",
+      "description": "按当前同步方向执行 CalDAV 日历同步并返回摘要。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "tags": [
+        "read",
+        "act"
+      ],
+      "summary": {
+        "zh": "按当前同步方向执行 CalDAV 日历同步并返回冲突摘要。",
+        "en": "Run CalDAV calendar sync under the active direction policy and report summary counts."
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "keepsake_journal.reminder",
+      "origin": "external",
+      "trigger": "flush",
+      "description": {
+        "zh": "卡片进入提醒日、到达里程碑或当日日程提醒。",
+        "en": "A card reached a reminder date, milestone, or event day."
+      }
+    },
+    {
+      "type": "keepsake_journal.panel_change",
+      "origin": "external",
+      "trigger": "debounce",
+      "description": {
+        "zh": "手账面板新增卡片、勾选待办、标记外部 todo.md 或变更单日调课。",
+        "en": "Cards, todos, linked todo.md entries, or timetable overrides changed in the journal."
+      }
+    },
+    {
+      "type": "keepsake_journal.caldav_synced",
+      "origin": "external",
+      "trigger": "debounce",
+      "description": {
+        "zh": "远端日历日程新增、修改或删除。",
+        "en": "Remote calendar events were added, updated, or deleted."
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "key": "worlds.keepsake-journal.envPrompt",
+      "title": "手账环境提示词",
+      "role": "envPrompt",
+      "content": "【拾光手账】当地日历：{{keepsake_journal.today}}\n近期倒计时与死线：{{keepsake_journal.countdowns | 无}}\n近期纪念日、循环日与日程：{{keepsake_journal.milestones | 无}}\n今日到期或高优先级待办：{{keepsake_journal.todos | 无}}\n课表摘要：{{keepsake_journal.timetable | 未配置}}\n边界：未查询不编造未列出的日程、待办或课表；双方共同查看、勾选或挂接日期/课程的待办与纪念日优先走 kj_* 工具，瞬时定点叫醒仍用自带提醒方式；导入课表前若缺第1周周一日期、课程周次（含单双周）或学校作息时间，须先向用户核对补全再写入，勿猜测；批量导入优先用 kj_timetable_write(action=\"upsert\") 的 compact 与 slotsText 省输出，写入后请用户核对课表面板；临时停课/换教室/调休用 kj_timetable_override，勿拆改主课表。\n"
+    }
+  ]
+}

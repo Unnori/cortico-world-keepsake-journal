@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+*.tgz
+.tmp/
+
+# Local secrets never belong in git (runtime secrets live in deployment dataDir/.env)
+.env
+.env.*
+!.env.example
