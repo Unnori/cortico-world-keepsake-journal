@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 · 正式发布与 Trusted Publishing 认证构建
+
+### 发布与文档完善
+- **首次 OIDC Trusted Publishing 正式发布**：启用 GitHub Actions `publish.yml` 自动校验、打包、创建 GitHub Release 并附带 npm Provenance 溯源认证发布。
+- **双语文档实机截图与构建加固**：为中/英文 README 穿插补齐浅色中文日历、深色中文课表与浅色英文待办三张实机截图（全量托管于 R2，零 npm 包体膨胀）；新增 `.gitattributes` 统一 LF 换行并清理设计文档中的本机绝对路径。
+
 ## 0.3.0 · 大学课程表、封面原地构图与全量体验升级
 
 ### 新增
