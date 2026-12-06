@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-keepsake-journal",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "module",
   "description": "拾光手账 — 共享日历、大学课程表（支持批量导入与单日调课）、纪念日倒计时、todo.md 留痕与 CalDAV 日历同步",
   "author": "云纪 & 云洄",
@@ -28,8 +28,8 @@
     "displayName": "拾光手账",
     "icon": "assets/icon.png",
     "describe": "describe.json",
-    "webUiClient": "dist/webui-5f653854c230.js",
-    "webUiStyle": "dist/webui-a8e06606e1a9.css",
+    "webUiClient": "dist/webui-665d74aecccb.js",
+    "webUiStyle": "dist/webui-f9abe5db2307.css",
     "tags": [
       "companion",
       "sensitive-data",
@@ -49,8 +49,8 @@
   "files": [
     "assets/icon.png",
     "assets/icons/phosphor",
-    "dist/webui-5f653854c230.js",
-    "dist/webui-a8e06606e1a9.css",
+    "dist/webui-665d74aecccb.js",
+    "dist/webui-f9abe5db2307.css",
     "dist/journal.js",
     "dist/journal.css",
     "src",

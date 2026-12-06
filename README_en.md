@@ -5,7 +5,7 @@
 <h1 align="center">Keepsake Journal · cortico-world-keepsake-journal</h1>
 
 <p align="center">
-  A <strong>companion shared calendar, university timetable, and todo journal World extension</strong> for Cortico / Coopanion: keeps anniversaries, birthdays, discrete-week class schedules, local <code>todo.md</code> traces, and mobile QR access in one lightweight notebook—feeding Coo lean objective facts while giving you inline cover framing, adaptive font scaling, and 34 offline duotone vector stamps.
+  A <strong>companion shared calendar, university timetable, and todo journal World extension</strong> for Cortico / Coopanion: keeps anniversaries, birthdays, discrete-week class schedules, recurring todos, local <code>todo.md</code> traces, and mobile QR access in one lightweight notebook—feeding Coo lean objective facts while giving you inline cover framing, adaptive font scaling, and 42 offline duotone vector stamps.
 </p>
 
 <p align="center">
@@ -47,10 +47,10 @@
 
 ## ✨ Highlights
 
-- **Shared Calendar, Birthdays & Milestones**: Built-in offline Gregorian/lunar dates, 24 solar terms, and common festivals, plus automatic yearly caching of statutory holidays and adjusted workdays. Calendar cells show category-deduplicated duotone SVG marks (34 bundled MIT Phosphor Icons). Supports 5 record categories (Birthday / Anniversary / Countdown / Recurring / Event), 10 stationery stickers, opt-in custom milestone days, dynamic age calculation for birthdays with birth years, and an exact 2-decimal elapsed-life switcher (days / weeks / months / years).
+- **Shared Calendar, Birthdays & Milestones**: Built-in offline Gregorian/lunar dates, 24 solar terms, and common festivals, plus automatic yearly caching of statutory holidays and adjusted workdays. Calendar cells show category-deduplicated duotone SVG marks (42 bundled MIT Phosphor Icons) paired with a compact bottom legend and expandable sticker reference. Supports 5 record categories (Birthday / Anniversary / Countdown / Recurring / Event), 10 stationery stickers, opt-in custom milestone days, dynamic age calculation for birthdays with birth years, and an exact 2-decimal elapsed-life switcher (days / weeks / months / years).
 - **Adapter-Free University Timetable**: Full semester tracking (Week-1 Monday validation), one-tap summer/winter bell schedule profiles, discrete week arrays (`"1-16"`, `"1-16单"`, `"2-16双"`, `"1-3,5,8,11"` for irregular lab weeks), custom absolute start/end times, and non-destructive **single-day overrides** (cancel / whole-day cancel / room or time change / extra session / holiday weekday swap). Send a timetable screenshot, PDF, or spreadsheet to Coo for one-shot compact bulk import.
-- **Todos & Read-Only Todo File Traces**: Attach journal todos to keepsake cards or courses for automatic progress bars, or link an external `todo.md` file (parses date sections, indented sub-bullet details, and `HH:mm` times). **Read-only by default** (UI checks record local traces and notify Coo without touching your file), with optional opt-in in-place `- [x]` write-back that never deletes lines; removed lines automatically move to Traces without sync conflicts.
-- **Inline Cover Framing, Adaptive Layout & Full Bilingual UI**: Blends cleanly with Cortico's light/dark modes and accent color, shipping complete Simplified Chinese & English UI localization (plus external `locales/<lang>.json` override support). Pick a cover photo to drag & zoom (`100%–250%`) **directly inside the top banner**—or clear it in one click. Includes content-height-adaptive scroll containers for day items & keepsake cards, bounded global font scaling (`85%–130%`), optional timetable gridlines, and an off-by-default journal font switcher (on-demand SHA-256 verified OFL-1.1 cloud catalog or local `assets/font.woff2`).
+- **Todos, Recurring Cycles & Read-Only `todo.md` Traces**: Journal todos support both one-shot completion and **recurring schedules** (daily / weekly / monthly or custom `3d` / `2w` / `3m` intervals, advancing from either scheduled due date or completion date with latest 60 completion traces, one-click undo rollback, and zero streak penalties). Check off todos directly from the calendar day panel, todos view, modal, or course detail drawer. Linked `todo.md` files stay **read-only by default** (recording local traces and notifying Coo without editing your file), with optional opt-in in-place `- [x]` write-back that never deletes lines.
+- **Clean Host-Blended UI & Full Bilingual Support**: Blends seamlessly with Cortico's light/dark modes and accent color using flat hairline lists, icon toolbars, and a 3-tab **Settings & Sync** drawer (**Connect / Appearance / Sync**), shipping complete Simplified Chinese & English localization (plus external `locales/<lang>.json` override support). Custom cover strips appear only when configured with inline 1:1 drag & zoom (`100%–250%`) and one-click clear; includes content-height-adaptive scroll containers, bounded global font scaling (`85%–130%`), optional timetable gridlines, and an off-by-default journal font switcher (on-demand SHA-256 verified OFL-1.1 cloud catalog or local `assets/font.woff2`).
 - **Mobile LAN QR Access & Safe CalDAV Sync**: Mobile web view uses a 32-byte random token with `HttpOnly; SameSite=Strict` cookies plus read-only `/calendar.ics` and `/timetable.ics` feeds. CalDAV is off by default and defaults to **one-way push (`push_only`)** with both remote and local delete locks off; two-way mode pauses on concurrent edits for 3-way conflict resolution.
 
 ---
@@ -74,10 +74,10 @@ Once enabled, open **Keepsake Journal** from the left rail. To allow phone QR ac
 ### 1. Shared Calendar, Inline Cover Framing & Optional Fonts
 
 > <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori peeking" />
-> <strong>Zero Token Overhead for Visual Polish</strong>: Custom covers, all 34 bundled Phosphor duotone stamps, interactive wax-seal postmarks, margin whispers, and optional fonts live strictly in the WebUI—never injected into prompts or tool receipts.<br clear="left" />
+> <strong>Zero Token Overhead for Visual Polish</strong>: Custom covers, all 42 bundled Phosphor duotone stamps, interactive wax-seal postmarks, margin whispers, and optional fonts live strictly in the WebUI—never injected into prompts or tool receipts.<br clear="left" />
 
-- **Drag, Zoom & One-Click Clear on the Banner**: Choosing a cover image (or clicking **Adjust**) activates inline 1:1 pointer dragging and scroll/slider zooming right on the top strip; saving persists `{ x, y, zoom }` hot and syncs to the mobile view automatically, while **Clear cover** resets to the default paper gradient anytime.
-- **Adaptive Scroll, Scale & Optional Fonts**: Selected-day items and keepsake cards expand cleanly when concise and automatically engage smooth internal scrolling once their rendered content grows tall. In **Sync & Appearance → Font, Scale & Timetable**, tune global font scale (`85%–130%`, `5%` step) and toggle ruled timetable gridlines; optional handwriting/WenKai fonts stay disabled with zero network calls until opted in.
+- **Drag, Zoom & One-Click Clear on the Banner**: The cover banner stays hidden until you import an image in **Settings & Sync → Appearance** (or click **Adjust** on an active cover), activating inline 1:1 pointer dragging and scroll/slider zooming right on the top strip; saving persists `{ x, y, zoom }` hot and syncs to mobile automatically.
+- **Adaptive Scroll, Scale & Optional Fonts**: Selected-day items and keepsake cards expand cleanly when concise and automatically engage smooth internal scrolling once their rendered content grows tall. In **Settings & Sync → Appearance**, tune global font scale (`85%–130%`, `5%` step) and toggle ruled timetable gridlines; optional handwriting/WenKai fonts stay disabled with zero network calls until opted in.
 
 <p align="center">
   <a href="https://img.sqnori.com/readme/screenshots/keepsake-journal/02-shot-2.webp">
@@ -100,8 +100,9 @@ Once enabled, open **Keepsake Journal** from the left rail. To allow phone QR ac
   <sub>Dark theme · Chinese UI: host-adaptive dark timetable grid, week &amp; bell-profile switchers, no-early-class whisper pills, and single-day extra-session override strip (click for full size)</sub>
 </p>
 
-### 3. `todo.md` Trace Linking, Full Bilingual UI & CalDAV Guardrails
+### 3. Recurring Todos, `todo.md` Trace Linking & CalDAV Guardrails
 
+- **In-Place Recurring Todos & Traces**: Expand **Repeat** inside the todo modal to schedule daily, weekly, monthly, or custom intervals (such as every 3 days or every 2 weeks) anchored to either the original due date or actual completion date. Completing a cycle advances the due date in place (preserving month-end days and catching up past multi-cycle gaps), logs up to 60 completion traces, and lets you undo an accidental check anytime from the **Done** filter.
 - **Non-Destructive `todo.md`**: Reads external markdown checklists read-only by default so Git working trees stay clean; enabling opt-in `- [x]` write-back only marks lines in place on human UI clicks and never deletes rows.
 - **3 Sync Directions + Dual Delete Locks**: Choose `push_only` (default, never touches existing phone events), `pull_only` (100% read-only on phone calendars), or `two_way` (with conflict snapshots). `detached` link tracking prevents single-side deletions from resurrecting zombie events.
 - **Full Chinese / English UI & Custom Locales**: Follows Cortico's UI language automatically across calendar labels, lunar/solar-term captions, timetable controls, todo filters, and `.ics` exports—and supports external overrides under `<dataDir>/keepsake-journal/locales/<lang>.json`.
@@ -137,11 +138,11 @@ Once enabled, open **Keepsake Journal** from the left rail. To allow phone QR ac
 > <img src="https://img.sqnori.com/stickers/Nori_idea.webp" width="58" align="left" alt="Nori lightbulb" />
 > <strong>Strict Layer Separation & Lean Receipts</strong>: Operates strictly as a World extension—never reads Bot Memory, never hardcodes a Persona, and strips UI/zero-default noise in <code>src/receipt.ts</code> so tool calls stay fast and token-efficient.<br clear="left" />
 
-- **Contract & Self-Description**: `cortico.kind = "world"`, `cortico.api = 6`, backed by [describe.json](describe.json) declaring 8 lean read/write-separated tools (1,995 est. tokens total), 3 events, and 1 `envPrompt`; passes `pnpm check:extension` end to end.
+- **Contract & Self-Description**: `cortico.kind = "world"`, `cortico.api = 6`, backed by [describe.json](describe.json) declaring 8 lean read/write-separated tools (~2,128 est. tokens total), 3 events, and 1 `envPrompt`; passes `pnpm check:extension` end to end.
 - **Tags Rationale**:
   - `companion`: Shared daily calendar, timetable, and keepsake journal.
   - `sensitive-data`: Declared honestly because user-authored schedule/todo summaries accompany model calls.
-  - `experimental`: Active `0.3.x` iteration while gathering broader deployment feedback.
+  - `experimental`: Active `0.4.x` iteration while gathering broader deployment feedback.
   - All 3 events (`keepsake_journal.reminder`, `keepsake_journal.panel_change`, `keepsake_journal.caldav_synced`) use `origin: "external"` for external-event framing.
 - **Philosophy Alignment**:
   - **Future-Oriented Design**: 8 cohesive, read/write-separated `kj_*` tools over clean data models with a ~205-token `ENV_PROMPT.md` and zero scripted conversational flows.
@@ -181,8 +182,8 @@ All settings live under `worlds.keepsake-journal.*` (✅ = hot-reloaded without 
 | :--- | :---: | :--- |
 | `kj_moment_list` | Read | Paginate keepsake cards by kind, date range, or keyword with linked todo progress |
 | `kj_moment_write` | Write | Add, update, or delete countdown, anniversary, birthday, recurring, or event cards |
-| `kj_todo_list` | Read | Filter journal todos, `todo.md` entries, or traces by card/course |
-| `kj_todo_write` | Write | Add, update, toggle (including `md-*`), or delete todos |
+| `kj_todo_list` | Read | Defaults to all active journal & `todo.md` entries (plus traces); filter by completion state, keyword, card, or course |
+| `kj_todo_write` | Write | Add, update, complete, reopen, toggle, or delete todos—supports recurring todo roll-forward/undo, `md-*` entries, and batch `ids` |
 | `kj_timetable_get` | Read | Query today, specific date, full week (with overrides), courses, or single course detail |
 | `kj_timetable_write` | Write | Configure term schedules (`term`), bulk upsert courses (`upsert`, compact preferred), or delete a course (`delete`) |
 | `kj_timetable_override` | Write | Manage single-day overrides (`upsert` / `delete`: cancel, modify, extra session, or holiday weekday swap) |
@@ -219,19 +220,15 @@ pnpm check:extension <absolute-path-to-this-package>
 <summary>✨ Unnori's Cortico Extension Suite</summary>
 
 <!-- UNNORI-SUITE-EN:START -->
-| Category | Extension | Marketplace Package | Overview | Links |
-| :--- | :--- | :--- | :--- | :---: |
-| Companion | Message in a Bottle | `cortico-world-bottle` | Seaside bottle-letter & short-note mailbox with your companion | [GitHub](https://github.com/Unnori/cortico-world-bottle-client) / [npm](https://www.npmjs.com/package/cortico-world-bottle) |
-| Companion | **Keepsake Journal** | `cortico-world-keepsake-journal` | Shared calendar, university timetable, anniversaries, todo.md traces & CalDAV sync | **[You are here]** |
-| Game | Dancing Line | `cortico-world-dancingline` | Reversible Steam companion & bilingual bubble overlay | [GitHub](https://github.com/Unnori/cortico-world-dancingline) / [npm](https://www.npmjs.com/package/cortico-world-dancingline) |
-| Game | Steam Companion | `cortico-world-steam` | Steam presence, stats & gaming companion World | [GitHub](https://github.com/Unnori/cortico-world-steam) / [npm](https://www.npmjs.com/package/cortico-world-steam) |
-| Game | PEAK Companion | `cortico-world-peak` | In-game PEAK climbing & rescue companion Mod (WIP) | WIP |
-| Messaging | WeChat ClawBot | `cortico-world-wechat-claw` | WeChat desktop observation & message bridge | [GitHub](https://github.com/Unnori/cortico-world-wechat-claw) / [npm](https://www.npmjs.com/package/cortico-world-wechat-claw) |
-| Messaging | WeCom | `cortico-world-wecom` | Bidirectional WeCom app & service messaging World | [GitHub](https://github.com/Unnori/cortico-world-wecom) / [npm](https://www.npmjs.com/package/cortico-world-wecom) |
-| Tools | Office | `cortico-world-office` | Document & workspace collaboration boundary World | [GitHub](https://github.com/Unnori/cortico-world-office) / [npm](https://www.npmjs.com/package/cortico-world-office) |
-| Tools | OpenCode Quota | `cortico-world-opencode-quota` | Usage & quota status diagnostics panel | [GitHub](https://github.com/Unnori/cortico-world-opencode-quota) / [npm](https://www.npmjs.com/package/cortico-world-opencode-quota) |
-| Provider | Gemini Gateway | `cortico-provider-gemini-gateway` | Lightweight multi-mode Gemini API gateway | [GitHub](https://github.com/Unnori/cortico-provider-gemini-gateway) / [npm](https://www.npmjs.com/package/cortico-provider-gemini-gateway) |
-| Provider | OpenCode Provider | `cortico-provider-opencode` | OpenCode-compatible model endpoint provider | [GitHub](https://github.com/Unnori/cortico-provider-opencode) / [npm](https://www.npmjs.com/package/cortico-provider-opencode) |
+<p align="center">
+  <a href="https://readme.sqnori.com/suite?lang=en&amp;from=cortico-world-keepsake-journal">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/suite?current=cortico-world-keepsake-journal&amp;mode=dark&amp;lang=en" />
+      <img src="https://readme.sqnori.com/svg/suite?current=cortico-world-keepsake-journal&amp;mode=light&amp;lang=en" alt="Unnori's Cortico Extension Suite (Live Directory)" width="100%" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>Live cloud directory — click the card above to open clickable GitHub &amp; npm links at <a href="https://readme.sqnori.com/suite?lang=en&amp;from=cortico-world-keepsake-journal">readme.sqnori.com/suite</a>.</sub></p>
 <!-- UNNORI-SUITE-EN:END -->
 
 </details>

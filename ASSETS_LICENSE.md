@@ -46,7 +46,7 @@
 
 ## 三、内置第三方开源矢量图标与自绘轻矢量（MIT）
 
-### 3.1 Phosphor Icons Duotone（共 34 枚）
+### 3.1 Phosphor Icons Duotone（共 42 枚）
 
 - **图标库**：[Phosphor Icons](https://phosphoricons.com/)（`@phosphor-icons/core@2.1.1` · `duotone` 风格）
 - **上游仓库**：https://github.com/phosphor-icons/core
@@ -55,13 +55,13 @@
 
 | 用途分类 | 图标名（`assets/icons/phosphor/`） | 应用位置 |
 | :--- | :--- | :--- |
-| 导航与面板主控 | `calendar-dots`、`book-open-text`、`check-square`、`calendar-heart`、`arrows-clockwise`、`plus`、`pencil-simple`、`trash`、`caret-left`、`caret-right`、`sun`、`moon-stars`、`qr-code`、`link-simple`、`warning`、`x` | 主板块导航、日历/课表/待办操作与移动独立版明暗切换 |
+| 导航与面板主控 | `calendar-dots`、`book-open-text`、`check-square`、`calendar-heart`、`arrows-clockwise`、`plus`、`pencil-simple`、`trash`、`caret-left`、`caret-right`、`sun`、`moon-stars`、`qr-code`、`link-simple`、`warning`、`x`、`push-pin`、`archive`、`arrow-counter-clockwise`、`info`、`copy`、`arrow-square-out`、`list-bullets`、`download-simple` | 主板块导航、日历/课表/待办图标化操作、图例展开、链接复制导出与移动独立版明暗切换 |
 | 课表与装饰控制 | `clock`、`sliders-horizontal`、`arrows-left-right`、`image`、`leaf`、`seal-check` | 节次时刻、作息模板、单日调课、封面与节气装饰 |
 | 分类与手账贴纸 | `cake`、`heart`、`hourglass-medium`、`repeat`、`sparkle`、`graduation-cap`、`airplane-tilt`、`coffee`、`gift`、`music-notes`、`heartbeat`、`star` | 5 类记录导航、月历去重印记与 10 款情景贴纸 |
 
 ### 3.2 本仓库自绘极简内联矢量
 
-- `src/ui/icons.ts` 内置之 `seal`（花边火漆印章）、`botanical`（封面枝叶暗纹）与 `check`（勾选路径）为本仓库手写极简内联矢量，随源码遵循 MIT 协议开源。
+- `src/ui/icons.ts` 内置之 `seal`（花边火漆印章）与 `check`（勾选路径）为本仓库手写极简内联矢量，随源码遵循 MIT 协议开源。
 
 ---
 
@@ -99,7 +99,7 @@ Source code in this repository follows the MIT license (`package.json` / `LICENS
    - Extension app icon (`assets/icon.png`), transparent Hero artwork, cloud bilingual README promo covers (`01-cover.webp` / `01-cover-en.webp`), sample custom banner artwork shown inside cloud UI screenshots (`02-shot-2.webp`–`04-shot-4.webp`), note/crest avatars, and counter sprites are **AI-generated** (the extension UI itself in those screenshots follows this repository's MIT license).
    - Not all depicted characters are original OCs—for example, **Gemini Cat** is adapted from a widely known community fan-art design, and all underlying brand or fan-art elements remain with their respective original creators/owners. These images are used strictly for non-commercial open-source decoration without claiming exclusive copyright.
 3. **Bundled Open-Source Icons & Optional Cloud Fonts**:
-   - **Phosphor Icons Duotone (`@phosphor-icons/core@2.1.1`)**: 34 bundled SVG icons under the **MIT License** (see [assets/icons/phosphor/LICENSE.txt](./assets/icons/phosphor/LICENSE.txt)). Handcrafted inline `seal`, `botanical`, and `check` vectors follow this repo's MIT license.
+   - **Phosphor Icons Duotone (`@phosphor-icons/core@2.1.1`)**: 42 bundled SVG icons under the **MIT License** (see [assets/icons/phosphor/LICENSE.txt](./assets/icons/phosphor/LICENSE.txt)). Handcrafted inline `seal` and `check` vectors follow this repo's MIT license.
    - **Optional On-Demand Fonts (OFF by default)**: When enabled, SIL OFL 1.1 fonts are downloaded on demand with SHA-256 verification and cached locally under `<dataDir>/keepsake-journal/fonts/`—never bundled into the npm package.
 4. **WeChat Tip QR Code (`d2f19471e015c047bdeaf020ac6a3ea8.jpg`)**:
    - Strictly for voluntary tipping to `@云纪` (anonymous tips and optional messages are both supported). Tampering, misuse, or keeping personal tip QR codes in forks is prohibited.

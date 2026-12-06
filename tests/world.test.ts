@@ -319,3 +319,30 @@ it('clamps and persists inline cover framing, bounded global font scale, and tim
   expect(existsSync(dropInCover)).toBe(false);
   expect(existsSync(externalCover)).toBe(true);
 });
+
+it('handles done status changes through panel todo_update consistently for journal notifications and todo.md write-back', async () => {
+  const mdPath = join(directory, 'todo.md');
+  await writeFile(mdPath, '# 待办\n\n## 2024-01-02\n- [ ] 带雨伞\n', 'utf8');
+
+  const { world } = makeWorld((cfg) => {
+    cfg.todoFilePath = mdPath;
+    cfg.todoFileWriteBack = true;
+  });
+  const host = new FakeHost();
+  await world.start(host);
+
+  const created = await world.execute('todo_add', { title: '交报告', priority: 'high' }) as { record: { id: string } };
+  const invoke = world.webUi().invoke!;
+  const state = await invoke('journal', 'state', []) as { fileTodos: Array<{ id: string; title: string }> };
+  const umbrella = state.fileTodos.find((f) => f.title === '带雨伞')!;
+
+  await invoke('journal', 'mutate', ['todo_update', { id: created.record.id, done: true }]);
+  const fileRes = await invoke('journal', 'mutate', ['todo_update', { id: umbrella.id, done: true }]) as { fileWritten: boolean };
+  expect(fileRes.fileWritten).toBe(true);
+  expect(await readFile(mdPath, 'utf8')).toContain('- [x] 带雨伞');
+
+  await new Promise((r) => setTimeout(r, 1100));
+  expect(host.events).toHaveLength(1);
+  expect(host.events[0].text).toContain('完成 交报告');
+  expect(host.events[0].text).toContain('完成 todo.md 待办「带雨伞」');
+});

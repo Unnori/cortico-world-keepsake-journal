@@ -2,6 +2,8 @@ export const momentKinds = ['countdown', 'anniversary', 'recurring', 'event'] as
 export const momentStickers = ['cake', 'heart', 'hourglass', 'exam', 'travel', 'coffee', 'gift', 'music', 'health', 'star'] as const;
 export const frequencies = ['monthly', 'quarterly', 'yearly', 'lunar-yearly', 'lunar-monthly'] as const;
 export const priorities = ['high', 'normal', 'low'] as const;
+export const todoRepeatUnits = ['daily', 'weekly', 'monthly'] as const;
+export const todoRepeatAnchors = ['due', 'completed'] as const;
 // I6 Override (User-requested timetable palette expansion):
 // Expanded from Unnori's 5-tone baseline to 12 curated high-contrast Morandi stationery tones
 // so dense 10-20 course university schedules avoid adjacent color collisions in both light and dark modes.
@@ -15,6 +17,8 @@ export type MomentKind = typeof momentKinds[number];
 export type MomentSticker = typeof momentStickers[number];
 export type Frequency = typeof frequencies[number];
 export type Priority = typeof priorities[number];
+export type TodoRepeatUnit = typeof todoRepeatUnits[number];
+export type TodoRepeatAnchor = typeof todoRepeatAnchors[number];
 export type TimetableTone = typeof timetableTones[number];
 export type OverrideKind = typeof overrideKinds[number];
 export type CivilDate = string;
@@ -57,6 +61,22 @@ export interface Moment extends RecordBase {
   archived: boolean;
 }
 
+export interface TodoRepeat {
+  unit: TodoRepeatUnit;
+  /** Positive integer interval (daily 1..365, weekly 1..52, monthly 1..24). */
+  interval: number;
+  /** 'due' advances from scheduled dueDate; 'completed' advances from completion local date. */
+  anchor: TodoRepeatAnchor;
+  /** Preserved day-of-month (1..31) for monthly schedules to prevent month-end drift. */
+  anchorDay?: number;
+}
+
+export interface TodoCompletionEntry {
+  at: string;
+  cycleDue?: CivilDate;
+  note?: string;
+}
+
 export interface Todo extends RecordBase {
   priority: Priority;
   dueDate?: CivilDate;
@@ -64,6 +84,9 @@ export interface Todo extends RecordBase {
   doneAt?: string;
   linkedMomentId?: string;
   linkedCourseId?: string;
+  repeat?: TodoRepeat;
+  completedCount?: number;
+  history?: TodoCompletionEntry[];
 }
 
 export type FileTodoStatus = 'active' | 'removed_from_file';

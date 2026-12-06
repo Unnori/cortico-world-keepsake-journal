@@ -2,14 +2,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  anniversaryMilestones, birthdayAgeOn, isCivilDate, isLocalTime, lunarAnchor, lunarStart, momentTiming, nextRecurring,
+  advanceTodoDueDate, anniversaryMilestones, birthdayAgeOn, dateParts, isCivilDate, isLocalTime, lunarAnchor,
+  lunarStart, momentTiming, nextRecurring, parseTodoRepeat,
 } from './date-calc.ts';
 import {
   defaultTimetableProfiles, dictionary, emptyState, emptyTimetable, frequencies, JournalError, momentKinds, momentStickers, priorities,
 } from './model.ts';
 import type {
   CivilDate, Course, FileTodoEntry, JournalState, LocalTime, LunarAnchor, Moment, MomentSticker, TermConfig,
-  TimetableOverride, TimetableState, Todo,
+  TimetableOverride, TimetableState, Todo, TodoCompletionEntry, TodoRepeat,
 } from './model.ts';
 
 async function readJson(path: string): Promise<unknown> {
@@ -330,7 +331,15 @@ export function saveMoment(args: Record<string, unknown>, now: Date, previous?: 
   };
 }
 
-export function saveTodo(args: Record<string, unknown>, draft: JournalState, now: Date, previous?: Todo): Todo {
+const MAX_TODO_HISTORY = 60;
+
+export function saveTodo(
+  args: Record<string, unknown>,
+  draft: JournalState,
+  now: Date,
+  previous?: Todo,
+  today?: CivilDate,
+): Todo {
   const linkedMomentId = args.linkedMomentId === null || args.linkedMomentId === ''
     ? undefined
     : args.linkedMomentId ?? previous?.linkedMomentId;
@@ -341,20 +350,110 @@ export function saveTodo(args: Record<string, unknown>, draft: JournalState, now
     : args.linkedCourseId ?? previous?.linkedCourseId;
   if (linkedCourseId !== undefined) findRecord(draft.timetable.courses, linkedCourseId);
 
-  const done = bool(args.done ?? previous?.done ?? false, 'done');
+  let repeat: TodoRepeat | undefined = previous?.repeat;
+  if (args.repeat !== undefined) {
+    repeat = parseTodoRepeat(args.repeat, args.repeatAnchor);
+  } else if (args.repeatAnchor !== undefined) {
+    if (!previous?.repeat) throw new JournalError('设置 repeatAnchor 前请先指定 repeat 周期。');
+    repeat = parseTodoRepeat(previous.repeat, args.repeatAnchor);
+  }
+
+  let dueDate: CivilDate | undefined = args.dueDate === null
+    ? undefined
+    : args.dueDate === undefined
+      ? previous?.dueDate
+      : localDate(args.dueDate, 'dueDate');
+  if (repeat && !dueDate) {
+    dueDate = today ?? now.toISOString().slice(0, 10);
+  }
+  if (repeat && repeat.unit === 'monthly' && dueDate) {
+    const dueChanged = args.dueDate !== undefined && args.dueDate !== null;
+    if (dueChanged || repeat.anchorDay === undefined) {
+      repeat = { ...repeat, anchorDay: dateParts(dueDate)[2] };
+    }
+  }
+
+  const done = repeat ? false : bool(args.done ?? previous?.done ?? false, 'done');
+  const doneAt = repeat
+    ? previous?.doneAt
+    : (done ? previous?.doneAt ?? now.toISOString() : undefined);
+
   return {
     id: previous?.id ?? randomUUID(),
     title: text(args.title ?? previous?.title, 'title', 240, true),
     note: text(args.note ?? previous?.note ?? '', 'note', 4000),
     priority: choice(args.priority ?? previous?.priority ?? 'normal', 'priority', priorities),
-    dueDate: args.dueDate === null ? undefined : args.dueDate === undefined ? previous?.dueDate : localDate(args.dueDate, 'dueDate'),
+    dueDate,
     linkedMomentId: linkedMomentId as string | undefined,
     linkedCourseId: linkedCourseId as string | undefined,
     done,
-    doneAt: done ? previous?.doneAt ?? now.toISOString() : undefined,
+    doneAt,
+    ...(repeat ? { repeat } : {}),
+    ...(previous?.completedCount ? { completedCount: previous.completedCount } : {}),
+    ...(previous?.history?.length ? { history: previous.history } : {}),
     updatedAt: now.toISOString(),
     revision: (previous?.revision ?? -1) + 1,
   };
+}
+
+export function completeRecurringTodo(
+  previous: Todo,
+  today: CivilDate,
+  now: Date,
+  note?: string,
+): { record: Todo; completedDate: CivilDate; previousDue?: CivilDate; nextDueDate: CivilDate } {
+  if (!previous.repeat) throw new JournalError('该待办未配置重复周期。', 400);
+  const nextDueDate = advanceTodoDueDate(previous.dueDate, today, previous.repeat);
+  const entryNote = note !== undefined ? text(note, 'note', 4000) : '';
+  const entry: TodoCompletionEntry = {
+    at: now.toISOString(),
+    ...(previous.dueDate ? { cycleDue: previous.dueDate } : {}),
+    ...(entryNote ? { note: entryNote } : {}),
+  };
+  const nextHistory = [...(previous.history ?? []), entry].slice(-MAX_TODO_HISTORY);
+  const nextRepeat: TodoRepeat = previous.repeat.unit === 'monthly' && previous.repeat.anchor === 'completed'
+    ? { ...previous.repeat, anchorDay: dateParts(today)[2] }
+    : previous.repeat;
+  const record: Todo = {
+    ...previous,
+    repeat: nextRepeat,
+    dueDate: nextDueDate,
+    done: false,
+    doneAt: entry.at,
+    completedCount: (previous.completedCount ?? 0) + 1,
+    history: nextHistory,
+    updatedAt: entry.at,
+    revision: previous.revision + 1,
+  };
+  return { record, completedDate: today, previousDue: previous.dueDate, nextDueDate };
+}
+
+export function rollbackRecurringTodo(
+  previous: Todo,
+  now: Date,
+): { record: Todo; restoredDue?: CivilDate } {
+  if (!previous.repeat) throw new JournalError('该待办未配置重复周期。', 400);
+  const prevHistory = previous.history ?? [];
+  if (!prevHistory.length) {
+    throw new JournalError('该周期待办尚无完成记录可撤销。', 400);
+  }
+  const popped = prevHistory[prevHistory.length - 1];
+  const remaining = prevHistory.slice(0, -1);
+  const nextCount = Math.max(0, (previous.completedCount ?? prevHistory.length) - 1);
+  const restoredDue = popped.cycleDue ?? previous.dueDate;
+  const record: Todo = {
+    ...previous,
+    dueDate: restoredDue,
+    done: false,
+    doneAt: remaining.length ? remaining[remaining.length - 1].at : undefined,
+    updatedAt: now.toISOString(),
+    revision: previous.revision + 1,
+  };
+  if (nextCount > 0) record.completedCount = nextCount;
+  else delete record.completedCount;
+  if (remaining.length) record.history = remaining;
+  else delete record.history;
+  return { record, restoredDue };
 }
 
 export function updateFileTodoOverlay(
@@ -426,7 +525,11 @@ export function momentViews(state: Readonly<JournalState>, today: CivilDate) {
     progress.set(momentId, count);
   };
   for (const todo of Object.values(state.todos)) {
-    if (todo.linkedMomentId) bump(todo.linkedMomentId, todo.done);
+    if (!todo.linkedMomentId) continue;
+    const isComplete = todo.repeat
+      ? (todo.completedCount ?? 0) > 0 && (!todo.dueDate || todo.dueDate > today)
+      : todo.done;
+    bump(todo.linkedMomentId, isComplete);
   }
   for (const entry of Object.values(state.fileTodos)) {
     if (!entry.linkedMomentId) continue;
@@ -483,6 +586,9 @@ export interface UnifiedTodoView {
   doneAt?: string;
   linkedMomentId?: string;
   linkedCourseId?: string;
+  repeat?: TodoRepeat;
+  completedCount?: number;
+  history?: TodoCompletionEntry[];
   section?: string;
   sectionDate?: CivilDate;
   status?: FileTodoEntry['status'];
@@ -492,10 +598,11 @@ export interface UnifiedTodoView {
 }
 
 export function listTodos(state: Readonly<JournalState>, args: Record<string, unknown>) {
-  const source = args.source === undefined ? 'journal' : choice(args.source, 'source', ['all', 'journal', 'file', 'archived'] as const);
+  const source = args.source === undefined ? 'all' : choice(args.source, 'source', ['all', 'journal', 'file', 'archived'] as const);
   const due = args.dueBefore === undefined ? undefined : localDate(args.dueBefore, 'dueBefore');
   const done = args.done === undefined ? undefined : bool(args.done, 'done');
   const priority = args.priority === undefined ? undefined : choice(args.priority, 'priority', priorities);
+  const keyword = args.keyword === undefined ? '' : text(args.keyword, 'keyword', 240).toLowerCase();
 
   const combined: UnifiedTodoView[] = [];
   if (source === 'journal' || source === 'all') {
@@ -528,16 +635,28 @@ export function listTodos(state: Readonly<JournalState>, args: Record<string, un
     }
   }
 
-  const items = combined.filter((todo) =>
-    (done === undefined || todo.done === done) &&
-    (!priority || todo.priority === priority) &&
-    (args.linkedMomentId === undefined || todo.linkedMomentId === (args.linkedMomentId ?? undefined)) &&
-    (args.linkedCourseId === undefined || todo.linkedCourseId === (args.linkedCourseId ?? undefined)) &&
-    (!due || (todo.dueDate && todo.dueDate <= due)),
-  ).sort((a, b) => Number(a.done) - Number(b.done) ||
-    priorities.indexOf(a.priority) - priorities.indexOf(b.priority) ||
-    (a.dueDate ?? 'Z').localeCompare(b.dueDate ?? 'Z') ||
-    a.title.localeCompare(b.title));
+  const items = combined.filter((todo) => {
+    const matchesDone = done === undefined
+      ? true
+      : done
+        ? (todo.done || (Boolean(todo.repeat) && (todo.completedCount ?? 0) > 0))
+        : !todo.done;
+    return matchesDone &&
+      (!priority || todo.priority === priority) &&
+      (!keyword || (todo.title + '\n' + todo.note).toLowerCase().includes(keyword)) &&
+      (args.linkedMomentId === undefined || todo.linkedMomentId === (args.linkedMomentId ?? undefined)) &&
+      (args.linkedCourseId === undefined || todo.linkedCourseId === (args.linkedCourseId ?? undefined)) &&
+      (!due || (todo.dueDate && todo.dueDate <= due));
+  }).sort((a, b) => {
+    if (done === true) {
+      return (b.doneAt ?? b.updatedAt).localeCompare(a.doneAt ?? a.updatedAt) || a.title.localeCompare(b.title);
+    }
+    return Number(a.done) - Number(b.done) ||
+      (a.done && b.done ? (b.doneAt ?? b.updatedAt).localeCompare(a.doneAt ?? a.updatedAt) : 0) ||
+      priorities.indexOf(a.priority) - priorities.indexOf(b.priority) ||
+      (a.dueDate ?? 'Z').localeCompare(b.dueDate ?? 'Z') ||
+      a.title.localeCompare(b.title);
+  });
   return paginate(items, args);
 }
 

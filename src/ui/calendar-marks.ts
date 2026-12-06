@@ -70,7 +70,7 @@ export const CALENDAR_MARK_ORDER: readonly CalendarMarkKind[] = [
   'todo',
 ];
 
-/** Top-right calendar legend displays the 6 primary everyday categories cleanly on one line. */
+/** Bottom calendar legend displays the 6 primary everyday categories cleanly on one line. */
 export const CALENDAR_LEGEND_KINDS: readonly CalendarMarkKind[] = [
   'birthday',
   'anniversary',
@@ -78,6 +78,17 @@ export const CALENDAR_LEGEND_KINDS: readonly CalendarMarkKind[] = [
   'event',
   'course',
   'todo',
+];
+
+/** Expandable secondary legend rows explaining optional moment stickers. */
+export const CALENDAR_STICKER_LEGEND_KINDS: readonly CalendarMarkKind[] = [
+  'exam',
+  'travel',
+  'coffee',
+  'gift',
+  'music',
+  'health',
+  'star',
 ];
 
 export interface StickerOption {

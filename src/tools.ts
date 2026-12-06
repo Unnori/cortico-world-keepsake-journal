@@ -1,5 +1,5 @@
 import type { ToolDef } from 'cortico/core/types.ts';
-import { frequencies, momentKinds, overrideKinds, priorities } from './model.ts';
+import { frequencies, momentKinds, overrideKinds, priorities, todoRepeatAnchors } from './model.ts';
 
 const date = { type: 'string', description: 'YYYY-MM-DD' };
 const optTime = { type: ['string', 'null'], description: 'HH:mm或null' };
@@ -107,24 +107,28 @@ export const KJ_TOOL_DECLS = [
     cascadeTodos: bool,
   }, ['action']),
 
-  declare('todo_list', '分页查询手账待办、todo.md 条目或留痕，可按卡片/课程筛选。', ['read', 'snapshot'], {
+  declare('todo_list', '分页查询手账待办、todo.md 条目或留痕，可按完成态/关键词/卡片/课程筛选。', ['read', 'snapshot'], {
     ...page,
-    source: { type: 'string', enum: ['all', 'journal', 'file', 'archived'] },
-    done: bool,
+    source: { type: 'string', enum: ['all', 'journal', 'file', 'archived'], description: '默认all' },
+    done: { type: 'boolean', description: 'true已完成/false未完成' },
+    keyword: str,
     priority: todoPriority,
     linkedMomentId: linkId,
     linkedCourseId: linkId,
     dueBefore: date,
   }),
 
-  declare('todo_write', '新增、更新、勾选或删除待办（支持 md-* 外部条目勾选与挂载）。', ['write'], {
-    action: { type: 'string', enum: ['add', 'update', 'toggle', 'delete'] },
+  declare('todo_write', '新增、更新、标记完成/重开、切换或删除待办（支持周期待办顺延、md-* 外部条目及批量完成）。', ['write'], {
+    action: { type: 'string', enum: ['add', 'update', 'complete', 'reopen', 'toggle', 'delete'] },
     id,
+    ids: { type: 'array', items: str, description: '批量完成/重开/切换ID列表' },
     title: str,
     note: str,
-    done: bool,
+    done: { type: 'boolean', description: '是否已完成' },
     priority: todoPriority,
     dueDate: { type: ['string', 'null'], description: 'YYYY-MM-DD或null' },
+    repeat: { type: ['string', 'null'], description: 'daily/weekly/monthly或3d/2w，null清空' },
+    repeatAnchor: { type: 'string', enum: [...todoRepeatAnchors], description: '默认due' },
     linkedMomentId: linkId,
     linkedCourseId: linkId,
   }, ['action']),
@@ -184,8 +188,8 @@ export const KJ_TOOL_DECLS = [
 const summaries: ReadonlyArray<{ zh: string; en: string }> = [
   { zh: '分页查询时光卡片及挂载待办进度。', en: 'List countdown, anniversary, birthday, recurring, and event cards with linked todo progress.' },
   { zh: '新增、更新或删除倒计时、纪念日、生日、周期或日程卡片。', en: 'Add, update, or delete keepsake cards (countdown, anniversary, birthday, recurring, event).' },
-  { zh: '筛选手账待办、todo.md 条目或留痕，支持按卡片/课程筛选。', en: 'List journal todos, todo.md entries, or traces by card or course.' },
-  { zh: '新增、更新、勾选或删除待办及外部 todo.md 条目。', en: 'Add, update, toggle, or delete journal todos and linked todo.md entries.' },
+  { zh: '筛选手账待办、todo.md 条目或留痕，支持完成态、关键词与卡片/课程筛选。', en: 'List journal todos, todo.md entries, or traces by completion state, keyword, card, or course.' },
+  { zh: '新增、更新、标记完成/重开、切换或删除待办及外部 todo.md 条目。', en: 'Add, update, complete, reopen, toggle, or delete journal todos and linked todo.md entries.' },
   { zh: '查询学期周次、展开课表（含调课）与课程详情。', en: 'Query term week, resolved daily/weekly timetable with overrides, and course details.' },
   { zh: '配置学期作息、批量录入/更新整学期课程或删除课程。', en: 'Configure term schedules, bulk upsert courses (compact or structured), or delete a course.' },
   { zh: '管理单日调课覆盖（停课、换教室改时、加课或调休换星期）。', en: 'Upsert or delete single-day timetable overrides (cancel, modify, extra, day swap).' },

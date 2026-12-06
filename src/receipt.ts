@@ -1,3 +1,4 @@
+import { formatTodoRepeatShorthand } from './date-calc.ts';
 import type {
   Course,
   FileTodoEntry,
@@ -106,8 +107,16 @@ function compactTodoView(t: UnifiedTodoView): Record<string, unknown> {
     title: t.title,
   };
   if (t.done) out.done = true;
+  if ((t.done || (t.repeat && (t.completedCount ?? 0) > 0)) && t.doneAt) {
+    out.doneAt = t.doneAt.slice(0, 10);
+  }
   if (t.priority && t.priority !== 'normal') out.priority = t.priority;
   if (t.dueDate) out.dueDate = t.dueDate;
+  if (t.repeat) {
+    out.repeat = formatTodoRepeatShorthand(t.repeat);
+    if (t.repeat.anchor === 'completed') out.repeatAnchor = 'completed';
+  }
+  if (t.completedCount) out.completedCount = t.completedCount;
   if (t.linkedMomentId) out.linkedMomentId = t.linkedMomentId;
   if (t.linkedCourseId) out.linkedCourseId = t.linkedCourseId;
   if (t.source === 'file') out.source = 'file';
@@ -118,7 +127,16 @@ function compactTodoView(t: UnifiedTodoView): Record<string, unknown> {
 
 function compactTodoRecord(
   record: Todo | FileTodoEntry,
-  extra: { source?: string; fileWritten?: boolean; fileNote?: string; sync?: string } = {},
+  extra: {
+    source?: string;
+    fileWritten?: boolean;
+    fileNote?: string;
+    sync?: string;
+    repeated?: boolean;
+    completedDate?: string;
+    nextDueDate?: string;
+    rolledBack?: boolean;
+  } = {},
 ): Record<string, unknown> {
   const note = 'note' in record ? record.note : record.detail;
   const out: Record<string, unknown> = {
@@ -128,6 +146,16 @@ function compactTodoRecord(
   };
   if (record.priority && record.priority !== 'normal') out.priority = record.priority;
   if (record.dueDate) out.dueDate = record.dueDate;
+  if ('repeat' in record && record.repeat) {
+    out.repeat = formatTodoRepeatShorthand(record.repeat);
+    if (record.repeat.anchor === 'completed') out.repeatAnchor = 'completed';
+  }
+  if ('completedCount' in record && record.completedCount) out.completedCount = record.completedCount;
+  if (extra.repeated) {
+    if (extra.completedDate) out.completedDate = extra.completedDate;
+    if (extra.nextDueDate) out.nextDueDate = extra.nextDueDate;
+  }
+  if (extra.rolledBack) out.rolledBack = true;
   if (record.linkedMomentId) out.linkedMomentId = record.linkedMomentId;
   if (record.linkedCourseId) out.linkedCourseId = record.linkedCourseId;
   if (note) out.note = note;
@@ -422,13 +450,41 @@ export function compactToolPayload(method: string, result: unknown): unknown {
     }
     case 'todo_add':
     case 'todo_toggle':
-    case 'todo_update':
+    case 'todo_complete':
+    case 'todo_reopen':
+    case 'todo_update': {
+      if (raw.batch === true && Array.isArray(raw.items)) {
+        const items = (raw.items as Array<{
+          record: Todo | FileTodoEntry;
+          source?: string;
+          repeated?: boolean;
+          completedDate?: string;
+          nextDueDate?: string;
+          rolledBack?: boolean;
+        }>).map((entry) =>
+          compactTodoRecord(entry.record, {
+            source: entry.source,
+            repeated: entry.repeated,
+            completedDate: entry.completedDate,
+            nextDueDate: entry.nextDueDate,
+            rolledBack: entry.rolledBack,
+          }),
+        );
+        const out: Record<string, unknown> = { count: items.length, items };
+        if (typeof raw.sync === 'string' && raw.sync !== 'local') out.sync = raw.sync;
+        return out;
+      }
       return compactTodoRecord(raw.record as Todo | FileTodoEntry, {
         source: typeof raw.source === 'string' ? raw.source : undefined,
         fileWritten: raw.fileWritten === true,
         fileNote: typeof raw.fileNote === 'string' && raw.fileNote ? raw.fileNote : undefined,
         sync: typeof raw.sync === 'string' ? raw.sync : undefined,
+        repeated: raw.repeated === true,
+        completedDate: typeof raw.completedDate === 'string' ? raw.completedDate : undefined,
+        nextDueDate: typeof raw.nextDueDate === 'string' ? raw.nextDueDate : undefined,
+        rolledBack: raw.rolledBack === true,
       });
+    }
     case 'todo_delete': {
       const rec = raw.record as Todo;
       const out: Record<string, unknown> = { deleted: rec.id, title: rec.title };

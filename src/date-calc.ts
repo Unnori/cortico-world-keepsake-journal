@@ -1,5 +1,6 @@
 import { Lunar, LunarYear, Solar } from 'lunar-javascript';
-import type { CivilDate, LocalTime, LunarAnchor, Moment } from './model.ts';
+import { JournalError, todoRepeatAnchors, todoRepeatUnits } from './model.ts';
+import type { CivilDate, LocalTime, LunarAnchor, Moment, TodoRepeat, TodoRepeatAnchor, TodoRepeatUnit } from './model.ts';
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
@@ -232,4 +233,119 @@ export function localDateTimeToUtc(date: CivilDate, time: LocalTime, timezone: s
     guess += delta;
   }
   return new Date(guess);
+}
+
+const TODO_REPEAT_MAX: Record<TodoRepeatUnit, number> = {
+  daily: 365,
+  weekly: 52,
+  monthly: 24,
+};
+
+function parseRepeatAnchor(value: unknown, fallback: TodoRepeatAnchor): TodoRepeatAnchor {
+  if (value === undefined) return fallback;
+  if (typeof value === 'string' && todoRepeatAnchors.includes(value as TodoRepeatAnchor)) {
+    return value as TodoRepeatAnchor;
+  }
+  throw new JournalError('repeatAnchor 须为 due 或 completed。');
+}
+
+export function parseTodoRepeat(value: unknown, anchorOverride?: unknown): TodoRepeat | undefined {
+  if (value === null || value === '') return undefined;
+  let unit: TodoRepeatUnit;
+  let interval = 1;
+  let anchor: TodoRepeatAnchor = 'due';
+  let anchorDay: number | undefined;
+
+  if (typeof value === 'string') {
+    const raw = value.trim().toLowerCase();
+    if (raw === 'daily' || raw === 'weekly' || raw === 'monthly') {
+      unit = raw;
+    } else {
+      const m = /^(\d+)\s*([dwm])$/.exec(raw);
+      if (!m) {
+        throw new JournalError('repeat 须为 daily、weekly、monthly 或如 3d / 2w / 3m，传 null 可清空。');
+      }
+      interval = Number(m[1]);
+      unit = m[2] === 'd' ? 'daily' : m[2] === 'w' ? 'weekly' : 'monthly';
+    }
+  } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.unit !== 'string' || !todoRepeatUnits.includes(obj.unit as TodoRepeatUnit)) {
+      throw new JournalError('repeat.unit 须为 daily、weekly 或 monthly。');
+    }
+    unit = obj.unit as TodoRepeatUnit;
+    interval = obj.interval === undefined ? 1 : Number(obj.interval);
+    anchor = parseRepeatAnchor(obj.anchor, 'due');
+    if (obj.anchorDay !== undefined) {
+      if (typeof obj.anchorDay !== 'number' || !Number.isInteger(obj.anchorDay) || obj.anchorDay < 1 || obj.anchorDay > 31) {
+        throw new JournalError('repeat.anchorDay 须为 1–31 之间的整数。');
+      }
+      anchorDay = obj.anchorDay;
+    }
+  } else {
+    throw new JournalError('repeat 须为 daily、weekly、monthly、对象或 null。');
+  }
+
+  const maxInterval = TODO_REPEAT_MAX[unit];
+  if (!Number.isInteger(interval) || interval < 1 || interval > maxInterval) {
+    throw new JournalError(`repeat 间隔须为 1–${maxInterval} 之间的整数。`);
+  }
+  anchor = parseRepeatAnchor(anchorOverride, anchor);
+  return {
+    unit,
+    interval,
+    anchor,
+    ...(unit === 'monthly' && anchorDay !== undefined ? { anchorDay } : {}),
+  };
+}
+
+export function formatTodoRepeatShorthand(repeat: TodoRepeat): string {
+  if (repeat.interval === 1) return repeat.unit;
+  const suffix = repeat.unit === 'daily' ? 'd' : repeat.unit === 'weekly' ? 'w' : 'm';
+  return `${repeat.interval}${suffix}`;
+}
+
+export function advanceTodoDueDate(
+  currentDue: CivilDate | undefined,
+  today: CivilDate,
+  repeat: TodoRepeat,
+): CivilDate {
+  const interval = Math.max(1, repeat.interval);
+  if (repeat.anchor === 'completed') {
+    if (repeat.unit === 'daily') return addDays(today, interval);
+    if (repeat.unit === 'weekly') return addDays(today, interval * 7);
+    const [y, m, d] = dateParts(today);
+    const idx = y * 12 + (m - 1) + interval;
+    return clampDate(Math.floor(idx / 12), (idx % 12) + 1, d);
+  }
+
+  const base = currentDue ?? today;
+  if (repeat.unit === 'daily' || repeat.unit === 'weekly') {
+    const stepDays = repeat.unit === 'daily' ? interval : interval * 7;
+    let next = addDays(base, stepDays);
+    if (next <= today) {
+      const behind = daysBetween(next, today);
+      next = addDays(next, (Math.floor(behind / stepDays) + 1) * stepDays);
+    }
+    return next;
+  }
+
+  const [by, bm, bd] = dateParts(base);
+  const anchorDay = repeat.anchorDay ?? bd;
+  const baseIdx = by * 12 + (bm - 1);
+  let targetIdx = baseIdx + interval;
+  let next = clampDate(Math.floor(targetIdx / 12), (targetIdx % 12) + 1, anchorDay);
+  if (next <= today) {
+    const [ty, tm] = dateParts(today);
+    const todayIdx = ty * 12 + (tm - 1);
+    const diffMonths = Math.max(0, todayIdx - baseIdx);
+    const steps = Math.max(1, Math.floor(diffMonths / interval));
+    targetIdx = baseIdx + steps * interval;
+    next = clampDate(Math.floor(targetIdx / 12), (targetIdx % 12) + 1, anchorDay);
+    while (next <= today) {
+      targetIdx += interval;
+      next = clampDate(Math.floor(targetIdx / 12), (targetIdx % 12) + 1, anchorDay);
+    }
+  }
+  return next;
 }

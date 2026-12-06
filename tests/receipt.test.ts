@@ -212,3 +212,76 @@ it('returns ultra-compact timetable receipts for empty dates, busy days, weeks, 
   const badAction = await world.tools().find((t) => t.name === 'kj_todo_write')!.handler({ action: 'invalid' }, {} as ToolCallContext);
   expect(typeof badAction === 'object' && badAction.failed).toBe(true);
 });
+
+it('supports explicit complete/reopen, batch ids, title fallback, default all-source list, keyword search, and doneAt receipts', async () => {
+  const mdPath = join(directory, 'todo.md');
+  await writeFile(mdPath, '# 待办\n\n## 2026-12-03\n- [ ] 带学生证\n- [ ] 打印准考证\n', 'utf8');
+  const world = makeWorld((cfg) => { cfg.todoFilePath = mdPath; });
+  await world.start(new FakeHost());
+
+  const t1 = await callTool(world, 'kj_todo_write', { action: 'add', title: '交物理作业', priority: 'high' });
+  const t2 = await callTool(world, 'kj_todo_write', { action: 'add', title: '买牛奶' });
+  const t1Id = String(t1.json.id);
+  const t2Id = String(t2.json.id);
+
+  // Default kj_todo_list() returns BOTH journal todos and active todo.md items
+  const allOpen = await callTool(world, 'kj_todo_list', { done: false });
+  const allItems = allOpen.json.items as Array<{ id: string; title: string; source?: string }>;
+  expect(allItems.map((i) => i.title)).toEqual(expect.arrayContaining(['交物理作业', '买牛奶', '带学生证', '打印准考证']));
+  const mdId = allItems.find((i) => i.title === '带学生证')!.id;
+  const mdId2 = allItems.find((i) => i.title === '打印准考证')!.id;
+
+  // Keyword filter works across both sources
+  const kw = await callTool(world, 'kj_todo_list', { keyword: '准考证' });
+  expect((kw.json.items as Array<{ id: string }>).map((i) => i.id)).toEqual([mdId2]);
+
+  // Explicit complete by id keeps original title intact even if caller echoes a shorter title, and accepts optional note
+  const done1 = await callTool(world, 'kj_todo_write', {
+    action: 'complete',
+    id: t1Id,
+    title: '物理',
+    note: '已线上提交',
+  });
+  expect(done1.failed).toBe(false);
+  expect(done1.json).toMatchObject({ id: t1Id, title: '交物理作业', done: true, note: '已线上提交' });
+
+  // Completed list exposes compact doneAt (YYYY-MM-DD)
+  const doneList = await callTool(world, 'kj_todo_list', { done: true });
+  expect(doneList.json.items).toEqual([
+    expect.objectContaining({ id: t1Id, title: '交物理作业', done: true, doneAt: '2026-12-03' }),
+  ]);
+
+  // Explicit reopen clears done status
+  const reopened1 = await callTool(world, 'kj_todo_write', { action: 'reopen', id: t1Id });
+  expect(reopened1.failed).toBe(false);
+  expect(reopened1.json).toMatchObject({ id: t1Id, done: false });
+
+  // Unambiguous title fallback works for both journal and todo.md items when id is omitted
+  const byTitle = await callTool(world, 'kj_todo_write', { action: 'complete', title: '带学生证' });
+  expect(byTitle.failed).toBe(false);
+  expect(byTitle.json).toEqual({ id: mdId, title: '带学生证', done: true, source: 'file' });
+
+  // Duplicate titles fail cleanly instead of guessing
+  await callTool(world, 'kj_todo_write', { action: 'add', title: '买牛奶' });
+  const todoWriteTool = world.tools().find((t) => t.name === 'kj_todo_write')!;
+  const ambig = await todoWriteTool.handler({ action: 'complete', title: '买牛奶' }, {} as ToolCallContext);
+  expect(typeof ambig === 'object' && ambig.failed).toBe(true);
+  expect(typeof ambig === 'object' && ambig.text).toContain('多条同名');
+
+  // Batch complete across mixed journal + md-* ids succeeds atomically
+  const batchDone = await callTool(world, 'kj_todo_write', {
+    action: 'complete',
+    ids: [t1Id, t2Id, mdId2],
+  });
+  expect(batchDone.failed).toBe(false);
+  expect(batchDone.json.count).toBe(3);
+  expect((batchDone.json.items as Array<{ done: boolean }>).every((i) => i.done)).toBe(true);
+
+  // Batch with any missing id fails atomically without mutating valid ids
+  const batchBad = await todoWriteTool.handler({
+    action: 'reopen',
+    ids: [t1Id, 'non-existent-id'],
+  }, {} as ToolCallContext);
+  expect(typeof batchBad === 'object' && batchBad.failed).toBe(true);
+  expect(world.store.snapshot.todos[t1Id].done).toBe(true);
+});

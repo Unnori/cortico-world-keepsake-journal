@@ -5,7 +5,7 @@
 <h1 align="center">拾光手账 · cortico-world-keepsake-journal</h1>
 
 <p align="center">
-  Cortico / Coopanion 的<strong>陪伴向共享日历、大学课程表与待办手账 World 扩展</strong>：把纪念日、生日倒计时、离散周次课表、本地 <code>todo.md</code> 留痕与手机扫码手账收进同一本轻量纸页里，既给 Coo 极简客观的日程感知，也把可拖动封面、自适应字号与 34 枚本地矢量印记留给你的日常使用。
+  Cortico / Coopanion 的<strong>陪伴向共享日历、大学课程表与待办手账 World 扩展</strong>：把纪念日、生日倒计时、离散周次课表、周期性待办、本地 <code>todo.md</code> 留痕与手机扫码手账收进同一本轻量纸页里，既给 Coo 极简客观的日程感知，也把可拖动封面、自适应字号与 42 枚本地矢量印记留给你的日常使用。
 </p>
 
 <p align="center">
@@ -47,10 +47,10 @@
 
 ## ✨ 核心能力
 
-- **共享日历 · 拾光与生日纪念**：离线内置公历、农历、二十四节气与传统/国际节日，按年自动缓存中国法定节假日与调休（「休 / 班」）；月历日格以 34 枚本地 Phosphor Icons Duotone 双色矢量印记按种类去重展示。支持 5 类记录（生日 / 纪念日 / 倒计时 / 周期日 / 日程）、10 款情景贴纸、自定义里程碑天数（留空默认不启用），以及带出生年份的生日自动算岁数与「已来这人间」精确到两位小数的日/周/月/年快速切换条。
+- **共享日历 · 拾光与生日纪念**：离线内置公历、农历、二十四节气与传统/国际节日，按年自动缓存中国法定节假日与调休（「休 / 班」）；月历日格以 42 枚本地 Phosphor Icons Duotone 双色矢量印记按种类去重展示，底部保留精简图例并支持展开查看全部贴纸说明。支持 5 类记录（生日 / 纪念日 / 倒计时 / 周期日 / 日程）、10 款情景贴纸、自定义里程碑天数（留空默认不启用），以及带出生年份的生日自动算岁数与「已来这人间」精确到两位小数的日/周/月/年快速切换条。
 - **去适配化大学课程表**：完整覆盖学期第 1 周周一校验、冬夏令时作息模板一键切换、离散周次数组（支持 `"1-16"` / `"1-16单"` / `"2-16双"` / `"1-3,5,8,11"` 不规则实验周）、单节自定义绝对时间，以及不破坏主课表的**单日调课覆盖层**（停课 / 全天停课 / 换教室改时 / 临时加课 / 调休按周几上课）。支持把课表截图、PDF 或表格发给 Coo，通过 `compact` 紧凑文本行一次性省流批量导入。
-- **待办 · 心愿与本地 `todo.md` 留痕联动**：手账自建待办可独立记录，也可挂载到时光卡片或课程自动算完成进度；关联本地 `todo.md` 后自动解析日期分节、子项详情与到期日，**默认只读留痕**（勾选后记入留痕并通知 Coo，不改动原文件），亦可显式开启原地 `- [x]` 回写（不删行），原文件删行后自动归入「时光留痕」不产生冲突。
-- **手账视觉与双语体验**：宿主页签无缝融合 Cortico 主题明暗与主强调色，原生提供完整简体中文与 English 双语界面（并支持外部 `locales/<lang>.json` 词条覆盖）；支持导入封面图后直接在顶部横幅**原地拖动、滚轮/滑块缩放（`100%–250%`）或一键清除封面**；支持受控全局字号缩放（`85%–130%`）、按内容实际高度自适应滚动的日程与时光卡片容器、可选课表表格线，以及默认关闭、按需缓存的 OFL-1.1 手写/文楷字库或本地 `assets/font.woff2` 槽位。
+- **待办 · 心愿、周期顺延与本地 `todo.md` 留痕**：手账待办支持一次性完成与**周期性循环**（每天/每周/每月或自定义 `3d`/`2w`/`3m` 间隔，支持按原到期日或完成日双基准顺延、保留最近 60 条留痕并可一键撤销，不做断签惩罚），可挂载到时光卡片或课程并在日历当日面板、待办栏、弹窗与课表详情里随手勾选；关联本地 `todo.md` 后**默认只读留痕**（勾选后记入留痕并通知 Coo，不改动原文件），亦可显式开启原地 `- [x]` 回写（不删行），原文件删行后自动归入「时光留痕」不产生冲突。
+- **轻融合手账界面与双语体验**：宿主页签无缝融合 Cortico 主题明暗与主强调色，采用去框套框的清爽排版与「连接 / 外观 / 同步」三标签设置抽屉，原生提供完整简体中文与 English 双语界面（并支持外部 `locales/<lang>.json` 词条覆盖）；自定义封面按需显示并支持**原地拖动、滚轮/滑块缩放（`100%–250%`）或一键清除**；支持受控全局字号缩放（`85%–130%`）、按内容高度自适应滚动的日程与卡片列表、可选课表表格线，以及默认关闭、按需缓存的 OFL-1.1 手写/文楷字库或本地 `assets/font.woff2` 槽位。
 - **手机扫码与安全护栏 CalDAV 同步**：局域网手机页采用 32 字节随机令牌与 `HttpOnly; SameSite=Strict` Cookie；提供综合 `/calendar.ics` 与独立 `/timetable.ics` 只读订阅；CalDAV 同步默认关闭，开启后默认采用**「手账 → 手机」单向推送**与双侧防误删锁（`allowRemoteDelete` / `allowLocalDelete` 默认均关），双向模式并发修改自动暂停并弹出三选一冲突合并。
 
 ---
@@ -74,10 +74,10 @@ pnpm run verify
 ### 1. 共享日历、封面原地构图与可选手账字体
 
 > <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori 扶墙探头暗中观察" />
-> <strong>纯用户侧体验，零模型 Token 消耗</strong>：手账封面、34 枚本地矢量印记、火漆盖章邮戳、节气/无早八眉批与可选字体均只在 WebUI 侧渲染，绝不注入提示词或工具回执，不占用一丁点模型上下文。<br clear="left" />
+> <strong>纯用户侧体验，零模型 Token 消耗</strong>：手账封面、42 枚本地矢量印记、火漆盖章邮戳、节气/无早八眉批与可选字体均只在 WebUI 侧渲染，绝不注入提示词或工具回执，不占用一丁点模型上下文。<br clear="left" />
 
-- **封面原地拖动缩放与一键清除**：在顶部横幅点击「自定义封面 / 换封面」导入图片（或点击「调位置」）后，无需弹出额外裁剪窗口，直接在横幅内按 1:1 比例拖动构图并使用滚轮或滑块缩放，满意后点击「保存更改」即热保存并同步至手机端；随时可点「清除封面」一键还原默认纸纹。
-- **受控字号、自适应滚动与可选字体**：在「同步与外观中心 → 字体、字号与课表视图」中提供 `85%–130%`（步进 `5%`）全局字号缩放与课表网格线开关；选中日日程与时光卡片均按实际内容高度自动启用内滚动，日常记录精炼平铺、内容较多时不把页面拉成无底洞。默认关闭自定义手写字体且零外网请求，开启后可按需从 `fontsforletters.sqnori.com` 缓存已审核 OFL-1.1 开源字体（带 SHA-256 校验），或直接读取本机 `<dataDir>/keepsake-journal/assets/font.woff2`。
+- **封面原地拖动缩放与一键清除**：未配置自定义封面时不占顶部空间；在「设置与同步 → 外观」导入封面（或在横幅点击「调位置」）后，无需弹出额外裁剪窗口，直接在横幅内按 1:1 比例拖动构图并使用滚轮或滑块缩放，保存后即热生效并同步至手机端，随时可一键清除。
+- **受控字号、自适应滚动与可选字体**：在「设置与同步 → 外观」中提供 `85%–130%`（步进 `5%`）全局字号缩放与课表网格线开关；选中日日程与时光卡片均按实际内容高度自动启用内滚动，日常记录精炼平铺、内容较多时不把页面拉成无底洞。默认关闭自定义手写字体且零外网请求，开启后可按需从 `fontsforletters.sqnori.com` 缓存已审核 OFL-1.1 开源字体（带 SHA-256 校验），或直接读取本机 `<dataDir>/keepsake-journal/assets/font.woff2`。
 
 <p align="center">
   <a href="https://img.sqnori.com/readme/screenshots/keepsake-journal/02-shot-2.webp">
@@ -100,8 +100,9 @@ pnpm run verify
   <sub>深色主题 · 中文界面：随宿主自动融合的暗色课表视图、周次与作息模板切换、今日无课/明日无早课提示、单日临时加课覆盖条与防撞配色网格（点击查看大图）</sub>
 </p>
 
-### 3. 本地 `todo.md` 留痕、完整双语界面与 CalDAV 保险同步
+### 3. 周期性待办、本地 `todo.md` 留痕与 CalDAV 保险同步
 
+- **周期待办原地顺延与留痕**：在待办弹窗展开「重复周期」即可按天/周/月或自定义间隔（如每 3 天、每 2 周）循环，并选择「按原到期日顺延」或「按完成日顺延」；勾选完成后自动推进下期到期日（月末不漂移、超期多期直接跳至下个未来周期）并记入最近 60 条留痕，「已完成」栏随时可一键撤销误勾。
 - **默认不碰原文件**：关联外部 `todo.md` 后默认处于只读留痕模式，自动归并缩进子项与 `HH:mm` 时刻详情；在手账勾选时记录留痕并向 Coo 推送客观变更事件。仅当你显式勾选开启「原地写回 `- [x]`」且人工点击时，才会原地标记 `- [x]`（绝不删行）。
 - **三档同步方向 + 双删锁**：CalDAV 支持 `push_only`（默认，仅手账推送到手机，绝不改手机旧日程）、`pull_only`（对手机 100% 只读）与 `two_way`（带冲突检测与三选一合并）；防误删锁配合 `detached` 断联状态，防止双向同步下把单侧已删日程重新复活。
 - **完整中英双语与外部词条扩展**：随 Cortico 宿主语言自动切换完整中文 / English 界面（含日历农历节气、课表作息、待办筛选项与 `.ics` 导出标题），并可在 `<dataDir>/keepsake-journal/locales/<lang>.json` 放入自定义语言包进行热覆盖。
@@ -137,11 +138,11 @@ pnpm run verify
 > <img src="https://img.sqnori.com/stickers/Nori_idea.webp" width="58" align="left" alt="Nori 亮起小灯泡" />
 > <strong>四层边界与极简回执</strong>：本扩展严格定位在 World 层，不读写 Bot Memory、不绑定任何 Persona、不注入任何角色名或语气指令；工具出口经 <code>src/receipt.ts</code> 裁剪 UI 装饰与内部字段，把省下来的上下文全留给真正的对话。<br clear="left" />
 
-- **契约与自描述**：`cortico.kind = "world"`、`cortico.api = 6`，完整提供 [describe.json](describe.json) 声明 8 个读写分离工具（全工具声明仅 1,995 est. tokens）、3 类事件与 1 份环境提示词，全部通过 `pnpm check:extension` 构造与自描述校验。
+- **契约与自描述**：`cortico.kind = "world"`、`cortico.api = 6`，完整提供 [describe.json](describe.json) 声明 8 个读写分离工具（全工具声明约 2,128 est. tokens）、3 类事件与 1 份环境提示词，全部通过 `pnpm check:extension` 构造与自描述校验。
 - **标签说明**：
   - `companion`：面向日常陪伴的共享日历、课表与手账。
   - `sensitive-data`：随模型调用向模型端点注入用户主动记录的课表、待办与日程摘要，如实声明。
-  - `experimental`：当前处于 `0.3.x` 演进阶段，持续收集真实场景反馈。
+  - `experimental`：当前处于 `0.4.x` 演进阶段，持续收集真实场景反馈。
   - 全部 3 类事件（`keepsake_journal.reminder`、`keepsake_journal.panel_change`、`keepsake_journal.caldav_synced`）均统一采用 `origin: "external"` 外部事件隔离框架。
 - **Philosophy 三原则真实落点**：
   - **面向未来设计**：8 个高内聚、严格读写分离的 `kj_*` 工具围绕客观数据对象建模，不写死交互脚本；`ENV_PROMPT.md` 仅约 205 Token，不替模型限定表达方式。
@@ -181,8 +182,8 @@ pnpm run verify
 | :--- | :---: | :--- |
 | `kj_moment_list` | 读 | 按类型、日期范围、关键词分页查询时光卡片及挂载待办进度 |
 | `kj_moment_write` | 写 | 新增（`add`）、更新（`update`）或删除（`delete`）倒计时、纪念日、生日、周期与日程卡片 |
-| `kj_todo_list` | 读 | 分页筛选手账待办、`todo.md` 条目或时光留痕（可按卡片/课程筛选） |
-| `kj_todo_write` | 写 | 新增（`add`）、更新（`update`）、勾选（`toggle`，含 `md-*`）或删除（`delete`）待办 |
+| `kj_todo_list` | 读 | 默认聚合手账待办与活跃 `todo.md` 条目（含时光留痕），支持按完成态、关键词、卡片或课程筛选 |
+| `kj_todo_write` | 写 | 新增（`add`）、更新（`update`）、标记完成/重开（`complete`/`reopen`）、切换（`toggle`）或删除（`delete`）待办，支持周期待办顺延/撤回、`md-*` 外部条目与 `ids` 批量操作 |
 | `kj_timetable_get` | 读 | 查询今日/指定日/整周展开课表（含调课）、课程列表或单门课详情 |
 | `kj_timetable_write` | 写 | 配置学期作息（`term`）、批量录入整学期课表（`upsert`，优先 `compact`）或删除课程（`delete`） |
 | `kj_timetable_override` | 写 | 管理单日调课覆盖（`upsert` / `delete`：停课、换教室改时、加课或调休换星期） |
@@ -219,19 +220,15 @@ pnpm check:extension <本目录绝对路径>
 <summary>✨ 云纪的 Cortico 扩展家族（Unnori Suite）</summary>
 
 <!-- UNNORI-SUITE:START -->
-| 分类 | 扩展 | 扩展市场包名 | 简介 | 链接 |
-| :--- | :--- | :--- | :--- | :---: |
-| 陪伴 | 漂流瓶 (Bottle) | `cortico-world-bottle` | 和桌宠一起写信、捞信、回信与留小纸条的海边信箱 | [GitHub](https://github.com/Unnori/cortico-world-bottle-client) / [npm](https://www.npmjs.com/package/cortico-world-bottle) |
-| 陪伴 | **拾光手账 (Keepsake Journal)** | `cortico-world-keepsake-journal` | 共享日历、大学课程表、纪念日倒计时、todo.md 留痕与 CalDAV 同步手账 | **[已在此处]** |
-| 游戏 | 跳舞的线 (Dancing Line) | `cortico-world-dancingline` | 可逆 Steam 注入与双语立绘气泡陪玩伴侣 | [GitHub](https://github.com/Unnori/cortico-world-dancingline) / [npm](https://www.npmjs.com/package/cortico-world-dancingline) |
-| 游戏 | Steam 伴侣 | `cortico-world-steam` | Steam 状态感知、战绩汇报与游戏陪伴工具集 | [GitHub](https://github.com/Unnori/cortico-world-steam) / [npm](https://www.npmjs.com/package/cortico-world-steam) |
-| 游戏 | PEAK 爬山伴侣 | `cortico-world-peak` | 深入 PEAK 游戏内协助攀爬与救援的桌宠 Mod（开发中） | 开发中 |
-| 通讯 | 微信 ClawBot | `cortico-world-wechat-claw` | 微信桌面端消息观察与对话桥接 | [GitHub](https://github.com/Unnori/cortico-world-wechat-claw) / [npm](https://www.npmjs.com/package/cortico-world-wechat-claw) |
-| 通讯 | 企业微信 WeCom | `cortico-world-wecom` | 企业微信应用双向消息与客服通道 | [GitHub](https://github.com/Unnori/cortico-world-wecom) / [npm](https://www.npmjs.com/package/cortico-world-wecom) |
-| 工具 | Office 办公 | `cortico-world-office` | 文档与应用协作陪伴边界扩展 | [GitHub](https://github.com/Unnori/cortico-world-office) / [npm](https://www.npmjs.com/package/cortico-world-office) |
-| 工具 | OpenCode Quota | `cortico-world-opencode-quota` | 用量与配额状态诊断面板 | [GitHub](https://github.com/Unnori/cortico-world-opencode-quota) / [npm](https://www.npmjs.com/package/cortico-world-opencode-quota) |
-| 模型 | Gemini Gateway | `cortico-provider-gemini-gateway` | 多姿势接入 Gemini 能力的轻量网关端点 | [GitHub](https://github.com/Unnori/cortico-provider-gemini-gateway) / [npm](https://www.npmjs.com/package/cortico-provider-gemini-gateway) |
-| 模型 | OpenCode Provider | `cortico-provider-opencode` | 面向 OpenCode 协议兼容的模型接入端 | [GitHub](https://github.com/Unnori/cortico-provider-opencode) / [npm](https://www.npmjs.com/package/cortico-provider-opencode) |
+<p align="center">
+  <a href="https://readme.sqnori.com/suite?from=cortico-world-keepsake-journal">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/suite?current=cortico-world-keepsake-journal&amp;mode=dark" />
+      <img src="https://readme.sqnori.com/svg/suite?current=cortico-world-keepsake-journal&amp;mode=light" alt="云纪的 Cortico 扩展家族（实时目录）" width="100%" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>云端实时热更新 — 点击上方卡片打开可点击的 GitHub / npm 传送门：<a href="https://readme.sqnori.com/suite?from=cortico-world-keepsake-journal">readme.sqnori.com/suite</a></sub></p>
 <!-- UNNORI-SUITE:END -->
 
 </details>

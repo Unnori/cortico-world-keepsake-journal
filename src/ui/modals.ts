@@ -1,7 +1,7 @@
-import type { FileTodoEntry, Moment, MomentSticker, SyncConflict, Todo } from '../model.ts';
+import type { FileTodoEntry, Moment, MomentSticker, SyncConflict, Todo, TodoRepeatAnchor, TodoRepeatUnit } from '../model.ts';
 import { formatBirthdayPickerDay, formatBirthdayPickerMonth, localizeConflictLocalTitle } from './calendar-locale.ts';
 import { getStickerLabel, isBirthdayMoment, MOMENT_STICKER_OPTIONS } from './calendar-marks.ts';
-import { fmtUi, pickBrowserLocale } from './i18n.ts';
+import { fmtUi, formatTodoRepeatLabel, pickBrowserLocale } from './i18n.ts';
 import { phosphorSvg, svgIcon } from './icons.ts';
 import type { PhosphorIconId } from './phosphor-data.ts';
 import type { AccessInfo, CoverPosition, FontCatalogResponse, JournalAdapter, JournalSnapshot } from './types.ts';
@@ -233,22 +233,25 @@ export function openMomentModal(
   const { wrap: endWrap } = makeField(dict['ui.modal.moment.fieldEnd'], endTimeInput);
   const { wrap: milestoneWrap } = makeField(dict['ui.modal.moment.fieldMilestones'], milestoneInput, true);
 
-  // Stationery sticker picker (user-side visual badge, 0 bot tokens)
+  // Stationery sticker picker (compact icon row, 0 bot tokens)
   const stickerWrap = el(doc, 'div', 'mtj-field full');
   stickerWrap.append(el(doc, 'span', '', dict['ui.modal.moment.fieldSticker']));
   const stickerRow = el(doc, 'div', 'mtj-sticker-picker');
   const stickerButtons = new Map<MomentSticker | '', HTMLButtonElement>();
 
-  const autoBtn = el(doc, 'button', 'mtj-sticker-btn', dict['ui.sticker.auto']);
+  const autoBtn = el(doc, 'button', 'mtj-sticker-btn text-chip', dict['ui.sticker.auto']);
   autoBtn.type = 'button';
   stickerRow.append(autoBtn);
   stickerButtons.set('', autoBtn);
 
   for (const opt of MOMENT_STICKER_OPTIONS) {
-    const sb = el(doc, 'button', 'mtj-sticker-btn');
+    const label = getStickerLabel(opt, dict);
+    const sb = el(doc, 'button', 'mtj-sticker-btn icon-chip');
     sb.type = 'button';
     sb.dataset.tone = opt.tone;
-    sb.append(phosphorSvg(doc, opt.phosphor, 14), el(doc, 'span', '', getStickerLabel(opt, dict)));
+    sb.title = label;
+    sb.setAttribute('aria-label', label);
+    sb.append(phosphorSvg(doc, opt.phosphor, 15));
     stickerRow.append(sb);
     stickerButtons.set(opt.id, sb);
   }
@@ -536,15 +539,102 @@ export function openTodoModal(
   noteInput.value = fileTodo?.detail ?? todo?.note ?? '';
   noteInput.disabled = isFile;
 
+  const doneWrap = el(doc, 'label', 'mtj-check-line mtj-field full');
+  const doneInput = el(doc, 'input');
+  doneInput.type = 'checkbox';
+  doneInput.checked = Boolean(fileTodo?.done ?? todo?.done ?? false);
+  doneInput.disabled = Boolean(fileTodo && fileTodo.status === 'removed_from_file');
+  doneWrap.append(doneInput, el(doc, 'span', '', dict['ui.modal.todo.fieldDone']));
+
   grid.append(
     makeField(isFile ? dict['ui.modal.todo.fieldFileTitle'] : dict['ui.modal.todo.fieldTitle'], titleInput, true),
     makeField(dict['ui.modal.todo.fieldPriority'], prioSelect),
     makeField(dict['ui.modal.todo.fieldDue'], dueInput),
     makeField(dict['ui.modal.todo.fieldMoment'], linkSelect),
     makeField(dict['ui.modal.todo.fieldCourse'], courseSelect),
+    doneWrap,
   );
   if (!isFile) grid.append(makeField(dict['ui.modal.todo.fieldNote'], noteInput, true));
   form.append(grid);
+
+  const repeatMaxMap: Record<TodoRepeatUnit, number> = { daily: 365, weekly: 52, monthly: 24 };
+  let repeatUnitSelect: HTMLSelectElement | undefined;
+  let repeatIntervalInput: HTMLInputElement | undefined;
+  let repeatAnchorSelect: HTMLSelectElement | undefined;
+
+  if (!isFile) {
+    const repeatDetails = el(doc, 'details', 'mtj-details');
+    if (todo?.repeat) repeatDetails.open = true;
+    const repeatSummary = el(doc, 'summary', '', dict['ui.todo.repeat.summaryNone']);
+    repeatDetails.append(repeatSummary);
+
+    const repeatGrid = el(doc, 'div', 'mtj-form-grid');
+    repeatUnitSelect = el(doc, 'select', 'mtj-select');
+    const unitOptions: Array<{ value: '' | TodoRepeatUnit; label: string }> = [
+      { value: '', label: dict['ui.todo.repeat.none'] },
+      { value: 'daily', label: dict['ui.todo.repeat.daily'] },
+      { value: 'weekly', label: dict['ui.todo.repeat.weekly'] },
+      { value: 'monthly', label: dict['ui.todo.repeat.monthly'] },
+    ];
+    for (const u of unitOptions) {
+      const opt = el(doc, 'option', '', u.label);
+      opt.value = u.value;
+      repeatUnitSelect.append(opt);
+    }
+    repeatUnitSelect.value = todo?.repeat?.unit ?? '';
+
+    repeatIntervalInput = el(doc, 'input', 'mtj-input');
+    repeatIntervalInput.type = 'number';
+    repeatIntervalInput.min = '1';
+    repeatIntervalInput.max = '90';
+    repeatIntervalInput.step = '1';
+    repeatIntervalInput.value = String(todo?.repeat?.interval ?? 1);
+
+    repeatAnchorSelect = el(doc, 'select', 'mtj-select');
+    const anchorOptions: Array<{ value: TodoRepeatAnchor; label: string }> = [
+      { value: 'due', label: dict['ui.todo.repeat.anchorDue'] },
+      { value: 'completed', label: dict['ui.todo.repeat.anchorCompleted'] },
+    ];
+    for (const a of anchorOptions) {
+      const opt = el(doc, 'option', '', a.label);
+      opt.value = a.value;
+      repeatAnchorSelect.append(opt);
+    }
+    repeatAnchorSelect.value = todo?.repeat?.anchor ?? 'due';
+
+    const intervalField = makeField(dict['ui.modal.todo.fieldRepeatInterval'], repeatIntervalInput);
+    const anchorField = makeField(dict['ui.modal.todo.fieldRepeatAnchor'], repeatAnchorSelect, true);
+
+    const syncRepeatFields = () => {
+      const unit = repeatUnitSelect!.value as '' | TodoRepeatUnit;
+      const active = Boolean(unit);
+      intervalField.hidden = !active;
+      anchorField.hidden = !active;
+      doneWrap.hidden = active;
+      if (active) {
+        const max = repeatMaxMap[unit as TodoRepeatUnit];
+        repeatIntervalInput!.max = String(max);
+        const parsed = Number(repeatIntervalInput!.value);
+        const safeInterval = Number.isInteger(parsed) && parsed >= 1 && parsed <= max ? parsed : 1;
+        const freq = formatTodoRepeatLabel({ unit: unit as TodoRepeatUnit, interval: safeInterval }, dict);
+        repeatSummary.textContent = fmtUi(dict['ui.todo.repeat.summarySet'], { freq });
+      } else {
+        repeatSummary.textContent = dict['ui.todo.repeat.summaryNone'];
+      }
+    };
+    repeatUnitSelect.addEventListener('change', syncRepeatFields, { signal });
+    repeatIntervalInput.addEventListener('input', syncRepeatFields, { signal });
+    repeatAnchorSelect.addEventListener('change', syncRepeatFields, { signal });
+    syncRepeatFields();
+
+    repeatGrid.append(
+      makeField(dict['ui.modal.todo.fieldRepeatUnit'], repeatUnitSelect),
+      intervalField,
+      anchorField,
+    );
+    repeatDetails.append(repeatGrid);
+    form.append(repeatDetails);
+  }
 
   const errorBox = el(doc, 'p', 'mtj-modal-error');
   errorBox.hidden = true;
@@ -570,19 +660,46 @@ export function openTodoModal(
         linkedMomentId: linkSelect.value || null,
         linkedCourseId: courseSelect.value || null,
       };
+      let fileToggleRes: { fileWritten?: boolean; fileNote?: string; fileNoteCode?: 'unconfigured' | 'not_found' } | undefined;
+      const fileDoneChanged = Boolean(isFile && fileTodo && doneInput.checked !== fileTodo.done);
       if (isFile && fileTodo) {
         payload.id = fileTodo.id;
-        await adapter.mutate('todo_update', payload);
+        payload.done = doneInput.checked;
+        fileToggleRes = await adapter.mutate('todo_update', payload) as typeof fileToggleRes;
       } else {
         payload.title = titleInput.value.trim();
         payload.note = noteInput.value;
+        const unit = (repeatUnitSelect?.value ?? '') as '' | TodoRepeatUnit;
+        if (unit) {
+          const max = repeatMaxMap[unit];
+          const interval = Number(repeatIntervalInput?.value ?? '1');
+          if (!Number.isInteger(interval) || interval < 1 || interval > max) {
+            throw new Error(fmtUi(dict['ui.modal.todo.errRepeatInterval'], { max }));
+          }
+          payload.repeat = {
+            unit,
+            interval,
+            anchor: (repeatAnchorSelect?.value === 'completed' ? 'completed' : 'due') as TodoRepeatAnchor,
+          };
+        } else {
+          if (todo?.repeat) payload.repeat = null;
+          payload.done = doneInput.checked;
+        }
         if (todo) payload.id = todo.id;
         await adapter.mutate(todo ? 'todo_update' : 'todo_add', payload);
       }
       if (adapter.signal.aborted) return;
       close();
       await onSaved();
-      adapter.toast(dict['ui.modal.todo.savedToast']);
+      if (fileDoneChanged) {
+        if (fileToggleRes?.fileWritten) adapter.toast(dict['ui.todo.fileWrittenToast']);
+        else if (fileToggleRes?.fileNoteCode === 'unconfigured') adapter.toast(dict['ui.todo.fileNoteUnconfigured']);
+        else if (fileToggleRes?.fileNoteCode === 'not_found') adapter.toast(dict['ui.todo.fileNoteNotFound']);
+        else if (fileToggleRes?.fileNote) adapter.toast(fileToggleRes.fileNote);
+        else adapter.toast(doneInput.checked ? dict['ui.todo.fileCheckedToast'] : dict['ui.todo.fileReopenedToast']);
+      } else {
+        adapter.toast(dict['ui.modal.todo.savedToast']);
+      }
     } catch (error) {
       errorBox.textContent = error instanceof Error ? error.message : String(error);
       errorBox.hidden = false;
@@ -661,26 +778,30 @@ function renderConflictCard(
   return card;
 }
 
+export type SyncDrawerTab = 'connect' | 'appearance' | 'sync';
+
 export function openSyncDrawer(
   container: HTMLElement,
   adapter: JournalAdapter,
   getSnapshot: () => JournalSnapshot,
   onReload: (opts?: { reloadCalendar?: boolean; skipRender?: boolean }) => Promise<void>,
   onStartCoverFraming?: (initialPos?: CoverPosition) => void,
+  initialTab?: SyncDrawerTab,
 ) {
   const doc = container.ownerDocument;
   const getDict = () => pickBrowserLocale(adapter.language, getSnapshot().localeOverlay);
   const initDict = getDict();
+  const initSnap = getSnapshot();
+  let activeDrawerTab: SyncDrawerTab = initialTab ?? (initSnap.conflicts.length > 0 ? 'sync' : 'connect');
+
   const { modal, body, close, signal } = openModalShell(
     container,
     adapter,
     initDict['ui.sync.title'],
     true,
-    initDict['ui.sync.subtitle'],
+    undefined,
     initDict,
   );
-  const stack = el(doc, 'div', 'mtj-sync-stack');
-  body.append(stack);
 
   let fontCatalogState: FontCatalogResponse | null = null;
   let fontCatalogFetching = false;
@@ -709,9 +830,48 @@ export function openSyncDrawer(
     return { host, resetSignal, setBusy };
   };
 
-  // Persistent slots: each card updates in place without collapsing QR or jumping scroll!
+  // Persistent slots grouped into 3 clean tabs so users never scroll through 6 stacked essays
   const conflictsSlot = makeSlot();
   conflictsSlot.host.hidden = true;
+  conflictsSlot.host.classList.add('mtj-sync-conflict-slot');
+
+  const tabBar = el(doc, 'div', 'mtj-drawer-tabs');
+  tabBar.setAttribute('role', 'tablist');
+  const tabButtons = new Map<SyncDrawerTab, HTMLButtonElement>();
+
+  const connectPane = el(doc, 'div', 'mtj-sync-stack');
+  const appearancePane = el(doc, 'div', 'mtj-sync-stack');
+  const syncPane = el(doc, 'div', 'mtj-sync-stack');
+  const panes: Record<SyncDrawerTab, HTMLDivElement> = {
+    connect: connectPane,
+    appearance: appearancePane,
+    sync: syncPane,
+  };
+
+  const syncTabVis = () => {
+    for (const [id, btn] of tabButtons) {
+      const on = id === activeDrawerTab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    }
+    for (const [id, pane] of Object.entries(panes) as Array<[SyncDrawerTab, HTMLDivElement]>) {
+      pane.hidden = id !== activeDrawerTab;
+    }
+  };
+
+  for (const id of ['connect', 'appearance', 'sync'] as const) {
+    const btn = el(doc, 'button', 'mtj-drawer-tab', initDict[`ui.sync.tab.${id}`]);
+    btn.type = 'button';
+    btn.setAttribute('role', 'tab');
+    btn.addEventListener('click', () => {
+      if (activeDrawerTab === id) return;
+      activeDrawerTab = id;
+      syncTabVis();
+    }, { signal });
+    tabButtons.set(id, btn);
+    tabBar.append(btn);
+  }
+
   const accessSlot = makeSlot();
   const coverSlot = adapter.admin ? makeSlot() : null;
   const fontSlot = makeSlot();
@@ -719,9 +879,13 @@ export function openSyncDrawer(
   const holSlot = makeSlot();
   const davSlot = makeSlot();
 
-  stack.append(conflictsSlot.host, accessSlot.host);
-  if (coverSlot) stack.append(coverSlot.host);
-  stack.append(fontSlot.host, mdSlot.host, holSlot.host, davSlot.host);
+  connectPane.append(accessSlot.host, mdSlot.host);
+  if (coverSlot) appearancePane.append(coverSlot.host);
+  appearancePane.append(fontSlot.host);
+  syncPane.append(davSlot.host, holSlot.host);
+
+  body.append(conflictsSlot.host, tabBar, connectPane, appearancePane, syncPane);
+  syncTabVis();
 
   // 1. Sync Conflicts
   const renderConflictsSection = () => {
@@ -782,30 +946,35 @@ export function openSyncDrawer(
           }
           const right = el(doc, 'div', 'mtj-row-wrap');
           if (info.url) {
-            const openLink = el(doc, 'a', 'mtj-btn primary sm', d['ui.sync.access.openWindow']);
+            const openLink = el(doc, 'a', 'mtj-btn primary sm');
             openLink.href = info.url;
             openLink.target = '_blank';
             openLink.rel = 'noopener noreferrer';
-            const copyUrl = el(doc, 'button', 'mtj-btn sm', d['ui.sync.access.copyUrl']);
+            openLink.append(svgIcon(doc, 'external', 13), el(doc, 'span', '', d['ui.sync.access.openWindow']));
+            const copyUrl = el(doc, 'button', 'mtj-btn sm soft');
             copyUrl.type = 'button';
+            copyUrl.append(svgIcon(doc, 'copy', 13), el(doc, 'span', '', d['ui.sync.access.copyUrl']));
             copyUrl.addEventListener('click', () => void adapter.copyText(info.url!, d['ui.sync.access.copyUrlOk']), { signal: s });
             right.append(openLink, copyUrl);
           }
           if (info.ics) {
-            const copyIcs = el(doc, 'button', 'mtj-btn sm', d['ui.sync.access.copyIcs']);
+            const copyIcs = el(doc, 'button', 'mtj-btn sm soft');
             copyIcs.type = 'button';
+            copyIcs.append(svgIcon(doc, 'copy', 13), el(doc, 'span', '', d['ui.sync.access.copyIcs']));
             copyIcs.addEventListener('click', () => void adapter.copyText(info.ics!, d['ui.sync.access.copyIcsOk']), { signal: s });
             right.append(copyIcs);
           }
           if (info.timetableIcs) {
-            const copyTtIcs = el(doc, 'button', 'mtj-btn sm', d['ui.sync.access.copyTtIcs']);
+            const copyTtIcs = el(doc, 'button', 'mtj-btn sm soft');
             copyTtIcs.type = 'button';
+            copyTtIcs.append(svgIcon(doc, 'copy', 13), el(doc, 'span', '', d['ui.sync.access.copyTtIcs']));
             copyTtIcs.addEventListener('click', () => void adapter.copyText(info.timetableIcs!, d['ui.sync.access.copyTtIcsOk']), { signal: s });
             right.append(copyTtIcs);
           }
           for (const extra of info.urls ?? []) {
-            const btn = el(doc, 'button', 'mtj-btn sm soft', fmtUi(d['ui.sync.access.copyExtra'], { host: new URL(extra).hostname }));
+            const btn = el(doc, 'button', 'mtj-btn sm soft');
             btn.type = 'button';
+            btn.append(svgIcon(doc, 'copy', 13), el(doc, 'span', '', fmtUi(d['ui.sync.access.copyExtra'], { host: new URL(extra).hostname })));
             btn.addEventListener('click', () => void adapter.copyText(extra, d['ui.sync.access.copyExtraOk']), { signal: s });
             right.append(btn);
           }
@@ -834,10 +1003,12 @@ export function openSyncDrawer(
         el(doc, 'p', 'mtj-sync-desc', dict['ui.sync.access.mobileDesc']),
       );
       const row = el(doc, 'div', 'mtj-row-wrap');
-      const dl = el(doc, 'a', 'mtj-btn sm primary', dict['ui.sync.access.dlAll']);
+      const dl = el(doc, 'a', 'mtj-btn sm primary');
       dl.href = `/calendar.ics?download=1${langParam}`;
-      const dlTt = el(doc, 'a', 'mtj-btn sm', dict['ui.sync.access.dlTt']);
+      dl.append(svgIcon(doc, 'download', 13), el(doc, 'span', '', dict['ui.sync.access.dlAll']));
+      const dlTt = el(doc, 'a', 'mtj-btn sm soft');
       dlTt.href = `/timetable.ics?download=1${langParam}`;
+      dlTt.append(svgIcon(doc, 'download', 13), el(doc, 'span', '', dict['ui.sync.access.dlTt']));
       row.append(dl, dlTt);
       accessSlot.host.append(row);
     }
@@ -947,7 +1118,6 @@ export function openSyncDrawer(
       if (adapter.admin && f) {
         const controls = el(doc, 'div', 'mtj-font-controls');
 
-        const layoutBox = el(doc, 'div', 'mtj-layout-box');
         const scaleRow = el(doc, 'div', 'mtj-scale-row');
         scaleRow.append(el(doc, 'span', 'mtj-scale-label', dict['ui.sync.font.scaleLabel']));
 
@@ -1022,10 +1192,9 @@ export function openSyncDrawer(
           }
         }, { signal: s });
 
-        layoutBox.append(scaleRow, presetRow, gridLabel);
-        controls.append(layoutBox);
+        controls.append(scaleRow, presetRow, gridLabel);
 
-        const toggleRow = el(doc, 'div', 'mtj-row-wrap');
+        const toggleRow = el(doc, 'div', 'mtj-row-wrap mtj-font-toggle-row');
         const enableLabel = el(doc, 'label', 'mtj-check-line');
         const enableBox = el(doc, 'input');
         enableBox.type = 'checkbox';
@@ -1062,6 +1231,7 @@ export function openSyncDrawer(
         toggleRow.append(enableLabel);
         controls.append(toggleRow);
 
+        if (f.enabled) {
         const srcRow = el(doc, 'div', 'mtj-row-wrap');
         for (const [src, key] of [['r2', 'ui.sync.font.srcR2'], ['local', 'ui.sync.font.srcLocal']] as const) {
           const btn = el(doc, 'button', f.source === src ? 'mtj-chip active' : 'mtj-chip', dict[key]);
@@ -1281,6 +1451,7 @@ export function openSyncDrawer(
           }
           controls.append(localInfo, locRow);
         }
+        }
 
         frag.append(controls);
       } else if (f) {
@@ -1495,8 +1666,39 @@ export function openSyncDrawer(
         el(doc, 'p', 'mtj-sync-desc', davSummaryText + (snap.sync.error ? fmtUi(dict['ui.sync.md.errorSuffix'], { error: snap.sync.error }) : '')),
       );
 
+      const davControls = el(doc, 'div', 'mtj-row-wrap');
+      const syncBtnLabel = dict[`ui.sync.dav.btn.${policy.direction}`];
+      const syncNowBtn = el(doc, 'button', 'mtj-btn sm primary', syncBtnLabel);
+      syncNowBtn.type = 'button';
+      syncNowBtn.addEventListener('click', async () => {
+        syncNowBtn.disabled = true;
+        syncNowBtn.textContent = dict['ui.sync.dav.mode.syncing'];
+        try {
+          const res = await adapter.syncNow();
+          await onReload({ reloadCalendar: true });
+          renderConflictsSection();
+          renderCaldavSection();
+          if (res.pulled !== undefined) {
+            const dirTag = res.direction ? dirShortLabel(res.direction) + ' · ' : '';
+            adapter.toast(fmtUi(dict['ui.sync.dav.syncResultToast'], {
+              dirTag,
+              pulled: res.pulled,
+              pushed: res.pushed ?? 0,
+              conflicts: res.conflicts ?? 0,
+            }));
+          } else {
+            adapter.toast(res.message || dict['ui.sync.dav.syncDoneToast']);
+          }
+        } catch (e) {
+          syncNowBtn.disabled = false;
+          syncNowBtn.textContent = syncBtnLabel;
+          adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+        }
+      }, { signal: s });
+      davControls.append(syncNowBtn);
+
       if (adapter.admin) {
-        const policyWrap = el(doc, 'div', 'mtj-font-controls');
+        const dirWrap = el(doc, 'div', 'mtj-font-controls');
         const dirRow = el(doc, 'div', 'mtj-row-wrap');
         for (const dir of ['push_only', 'pull_only', 'two_way'] as const) {
           const b = el(doc, 'button', policy.direction === dir ? 'mtj-chip active' : 'mtj-chip', dict[`ui.sync.dav.dirChip.${dir}`]);
@@ -1520,7 +1722,12 @@ export function openSyncDrawer(
           }, { signal: s });
           dirRow.append(b);
         }
-        policyWrap.append(dirRow, el(doc, 'p', 'mtj-font-meta', dict[`ui.sync.dav.hint.${policy.direction}`]));
+        dirWrap.append(dirRow, el(doc, 'p', 'mtj-font-meta', dict[`ui.sync.dav.hint.${policy.direction}`]));
+
+        const adv = el(doc, 'details', 'mtj-details mtj-dav-advanced');
+        if (!snap.caldavConfigured) adv.open = true;
+        adv.append(el(doc, 'summary', '', dict['ui.sync.dav.advanced']));
+        const advBody = el(doc, 'div', 'mtj-font-controls');
 
         const lockRow = el(doc, 'div', 'mtj-row-wrap');
         if (policy.direction !== 'pull_only') {
@@ -1575,52 +1782,16 @@ export function openSyncDrawer(
           }, { signal: s });
           lockRow.append(locDelLbl);
         }
-        policyWrap.append(lockRow);
-        policyWrap.style.marginBottom = '10px';
-        frag.append(policyWrap);
-      }
+        advBody.append(lockRow);
 
-      const davControls = el(doc, 'div', 'mtj-row-wrap');
-      const syncBtnLabel = dict[`ui.sync.dav.btn.${policy.direction}`];
-      const syncNowBtn = el(doc, 'button', 'mtj-btn sm primary', syncBtnLabel);
-      syncNowBtn.type = 'button';
-      syncNowBtn.addEventListener('click', async () => {
-        syncNowBtn.disabled = true;
-        syncNowBtn.textContent = dict['ui.sync.dav.mode.syncing'];
-        try {
-          const res = await adapter.syncNow();
-          await onReload({ reloadCalendar: true });
-          renderConflictsSection();
-          renderCaldavSection();
-          if (res.pulled !== undefined) {
-            const dirTag = res.direction ? dirShortLabel(res.direction) + ' · ' : '';
-            adapter.toast(fmtUi(dict['ui.sync.dav.syncResultToast'], {
-              dirTag,
-              pulled: res.pulled,
-              pushed: res.pushed ?? 0,
-              conflicts: res.conflicts ?? 0,
-            }));
-          } else {
-            adapter.toast(res.message || dict['ui.sync.dav.syncDoneToast']);
-          }
-        } catch (e) {
-          syncNowBtn.disabled = false;
-          syncNowBtn.textContent = syncBtnLabel;
-          adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
-        }
-      }, { signal: s });
-      davControls.append(syncNowBtn);
-
-      if (adapter.admin) {
         const pwdRow = el(doc, 'div', 'mtj-row-wrap');
-        pwdRow.style.marginTop = '10px';
         const pwdInput = el(doc, 'input', 'mtj-input');
         pwdInput.type = 'password';
         pwdInput.autocomplete = 'off';
         pwdInput.placeholder = dict['ui.sync.dav.pwdPlaceholder'];
         pwdInput.style.flex = '1';
         pwdInput.style.minWidth = '180px';
-        const savePwdBtn = el(doc, 'button', 'mtj-btn sm', dict['ui.sync.dav.savePwdBtn']);
+        const savePwdBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.sync.dav.savePwdBtn']);
         savePwdBtn.type = 'button';
         savePwdBtn.addEventListener('click', async () => {
           savePwdBtn.disabled = true;
@@ -1635,8 +1806,7 @@ export function openSyncDrawer(
           }
         }, { signal: s });
         const calPickerWrap = el(doc, 'div', 'mtj-row-wrap');
-        calPickerWrap.style.marginTop = '8px';
-        const testBtn = el(doc, 'button', 'mtj-btn sm', dict['ui.sync.dav.testBtn']);
+        const testBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.sync.dav.testBtn']);
         testBtn.type = 'button';
         testBtn.addEventListener('click', async () => {
           testBtn.disabled = true;
@@ -1669,7 +1839,10 @@ export function openSyncDrawer(
         }, { signal: s });
         davControls.append(testBtn);
         pwdRow.append(pwdInput, savePwdBtn);
-        frag.append(davControls, pwdRow, calPickerWrap);
+        advBody.append(pwdRow, calPickerWrap);
+        adv.append(advBody);
+
+        frag.append(dirWrap, davControls, adv);
       } else {
         frag.append(davControls);
       }

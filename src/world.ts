@@ -21,11 +21,12 @@ import { FontCache, type FontErrorFormatter } from './fonts.ts';
 import { HolidayCache } from './holidays.ts';
 import { icsLabelsFromDict } from './ics.ts';
 import { dictionary, emptyState, JournalError } from './model.ts';
-import type { CalendarDayMeta, Course, FileTodoEntry, Moment, TimetableOverride, Todo } from './model.ts';
+import type { CalendarDayMeta, CivilDate, Course, FileTodoEntry, Moment, TimetableOverride, Todo } from './model.ts';
 import { packBotReceipt } from './receipt.ts';
 import { closeJournalServer, loadJournalAssets, startJournalServer } from './server.ts';
 import {
-  findRecord, JournalStore, listMoments, listTodos, momentViews, removeMoment, saveMoment, saveTodo, updateFileTodoOverlay,
+  completeRecurringTodo, findRecord, JournalStore, listMoments, listTodos, momentViews, removeMoment,
+  rollbackRecurringTodo, saveMoment, saveTodo, updateFileTodoOverlay,
 } from './store.ts';
 import { createKeepsakeI18n, formatMessage, WORLD_ID } from './strings.ts';
 import { applyConflictResolution, CalDavBackend, CalendarSync, collectionUrl } from './sync/caldav.ts';
@@ -620,9 +621,11 @@ export class KeepsakeJournalWorld implements World {
         delete args.action;
         if (action === 'add') return { method: 'todo_add', args };
         if (action === 'update') return { method: 'todo_update', args };
+        if (action === 'complete') return { method: 'todo_complete', args };
+        if (action === 'reopen') return { method: 'todo_reopen', args };
         if (action === 'toggle') return { method: 'todo_toggle', args };
         if (action === 'delete') return { method: 'todo_delete', args };
-        throw new JournalError('action 须为 add、update、toggle 或 delete。');
+        throw new JournalError('action 须为 add、update、complete、reopen、toggle 或 delete。');
       }
       case 'kj_timetable_write': {
         const action = String(args.action ?? '');
@@ -827,23 +830,65 @@ export class KeepsakeJournalWorld implements World {
     if (method === 'sync_now') return this.syncNow();
     if (!this.host) throw new JournalError('拾光手账 World 当前未启动。', 503);
 
+    const isTodoStatusMethod = method === 'todo_toggle' || method === 'todo_complete' || method === 'todo_reopen';
+    if (args.ids !== undefined) {
+      if (!isTodoStatusMethod) {
+        throw new JournalError('ids 仅支持 complete、reopen 或 toggle 批量操作。', 400);
+      }
+      return this.executeTodoBatch(method, args, origin, now);
+    }
+
+    let resolvedArgs = args;
+    if (isTodoStatusMethod) {
+      const rawId = typeof args.id === 'string' ? args.id.trim() : '';
+      if (!rawId) {
+        // fallback: allow unambiguous exact title lookup when caller omits id (e.g. from ENV_PROMPT snapshot)
+        if (typeof args.title === 'string' && args.title.trim()) {
+          await this.syncTodoFile(false);
+          const matchedId = this.resolveTodoIdByTitle(args.title, method);
+          resolvedArgs = { ...args, id: matchedId };
+          delete resolvedArgs.title;
+        } else {
+          throw new JournalError('请传入待办 id（或批量 ids），可先调用 kj_todo_list 查询。', 400);
+        }
+      } else if (rawId !== args.id) {
+        resolvedArgs = { ...args, id: rawId };
+      }
+    } else if (method === 'todo_update' || method === 'todo_delete') {
+      const rawId = typeof args.id === 'string' ? args.id.trim() : '';
+      if (!rawId) throw new JournalError('请传入待办 id，可先调用 kj_todo_list 查询。', 400);
+      if (rawId !== args.id) resolvedArgs = { ...args, id: rawId };
+    }
+
     // Handle linked external todo.md operations cleanly.
-    if ((method === 'todo_toggle' || method === 'todo_update' || method === 'todo_delete') &&
-      typeof args.id === 'string' && args.id.startsWith('md-')) {
-      return this.executeFileTodo(method, args, origin, now);
+    if ((isTodoStatusMethod || method === 'todo_update' || method === 'todo_delete') &&
+      typeof resolvedArgs.id === 'string' && resolvedArgs.id.startsWith('md-')) {
+      if (!Object.hasOwn(this.store.snapshot.fileTodos, resolvedArgs.id)) {
+        await this.syncTodoFile(false);
+      }
+      return this.executeFileTodo(method, resolvedArgs, origin, now);
     }
 
     if (method === 'timetable_term_set' || method === 'timetable_bulk_upsert' ||
       method === 'timetable_course_delete' || method === 'timetable_override_set') {
-      return this.executeTimetableMutation(method, args, origin, now);
+      return this.executeTimetableMutation(method, resolvedArgs, origin, now);
     }
 
-    const change = await this.store.transaction((draft) => {
+    const today = this.localDate();
+    const change = await this.store.transaction((draft): {
+      record: Moment | Todo;
+      affected: number;
+      doneChanged: boolean;
+      repeated?: boolean;
+      completedDate?: CivilDate;
+      nextDueDate?: CivilDate;
+      rolledBack?: boolean;
+    } => {
       switch (method) {
         case 'moment_add':
         case 'moment_update': {
-          const previous = method === 'moment_add' ? undefined : findRecord(draft.moments, args.id);
-          const moment = saveMoment(args, now, previous);
+          const previous = method === 'moment_add' ? undefined : findRecord(draft.moments, resolvedArgs.id);
+          const moment = saveMoment(resolvedArgs, now, previous);
           if (moment.pinned) {
             const isAnnSlot = moment.kind === 'anniversary';
             const ts = now.toISOString();
@@ -854,26 +899,56 @@ export class KeepsakeJournalWorld implements World {
             }
           }
           draft.moments[moment.id] = moment;
-          return { record: moment, affected: 0 };
+          return { record: moment, affected: 0, doneChanged: false };
         }
         case 'moment_delete': {
-          const record = findRecord(draft.moments, args.id);
-          const affected = removeMoment(draft, record.id, args.cascadeTodos === true);
-          return { record, affected };
+          const record = findRecord(draft.moments, resolvedArgs.id);
+          const affected = removeMoment(draft, record.id, resolvedArgs.cascadeTodos === true);
+          return { record, affected, doneChanged: false };
         }
         case 'todo_add':
         case 'todo_update':
-        case 'todo_toggle': {
-          const previous = method === 'todo_add' ? undefined : findRecord(draft.todos, args.id);
-          const input = method === 'todo_toggle' ? { done: args.done ?? !previous!.done } : args;
-          const record = saveTodo(input, draft, now, previous);
+        case 'todo_toggle':
+        case 'todo_complete':
+        case 'todo_reopen': {
+          const previous = method === 'todo_add' ? undefined : findRecord(draft.todos, resolvedArgs.id);
+          if (previous?.repeat && (method === 'todo_complete' || method === 'todo_reopen' || method === 'todo_toggle')) {
+            if (method === 'todo_toggle' && resolvedArgs.done !== undefined && typeof resolvedArgs.done !== 'boolean') {
+              throw new JournalError('done must be a boolean.');
+            }
+            if (method === 'todo_reopen' || (method === 'todo_toggle' && resolvedArgs.done === false)) {
+              const rolled = rollbackRecurringTodo(previous, now);
+              draft.todos[rolled.record.id] = rolled.record;
+              return { record: rolled.record, affected: 0, doneChanged: true, rolledBack: true };
+            }
+            const note = typeof resolvedArgs.note === 'string' ? resolvedArgs.note : undefined;
+            const advanced = completeRecurringTodo(previous, today, now, note);
+            draft.todos[advanced.record.id] = advanced.record;
+            return {
+              record: advanced.record,
+              affected: 0,
+              doneChanged: true,
+              repeated: true,
+              completedDate: advanced.completedDate,
+              nextDueDate: advanced.nextDueDate,
+            };
+          }
+          const extraNote = resolvedArgs.note !== undefined ? { note: resolvedArgs.note } : {};
+          const input = method === 'todo_complete'
+            ? { ...extraNote, done: true }
+            : method === 'todo_reopen'
+              ? { ...extraNote, done: false }
+              : method === 'todo_toggle'
+                ? { ...extraNote, done: resolvedArgs.done ?? !previous!.done }
+                : resolvedArgs;
+          const record = saveTodo(input, draft, now, previous, today);
           draft.todos[record.id] = record;
-          return { record, affected: 0 };
+          return { record, affected: 0, doneChanged: previous ? record.done !== previous.done : false };
         }
         case 'todo_delete': {
-          const record = findRecord(draft.todos, args.id);
+          const record = findRecord(draft.todos, resolvedArgs.id);
           delete draft.todos[record.id];
-          return { record, affected: 0 };
+          return { record, affected: 0, doneChanged: false };
         }
         default: throw new JournalError('未知的手账操作。', 404);
       }
@@ -881,13 +956,170 @@ export class KeepsakeJournalWorld implements World {
 
     const runtime = this.runtime;
     if (runtime && !runtime.signal.signal.aborted) {
-      if (origin === 'panel') this.queuePanel(runtime, method, change.record);
+      if (origin === 'panel') {
+        this.queuePanel(runtime, method, change.record, {
+          doneChanged: change.doneChanged,
+          repeated: change.repeated,
+          nextDueDate: change.nextDueDate,
+          rolledBack: change.rolledBack,
+        });
+      }
       if (runtime.syncConfig.enabled && ('kind' in change.record || change.record.dueDate || method !== 'todo_add')) {
         this.syncStatus = { ...this.syncStatus, mode: 'pending-sync' };
         this.kickSync(runtime);
       }
     }
-    return { ...change, sync: this.syncStatus.mode };
+    return {
+      record: change.record,
+      affected: change.affected,
+      sync: this.syncStatus.mode,
+      ...(change.repeated ? { repeated: true, completedDate: change.completedDate, nextDueDate: change.nextDueDate } : {}),
+      ...(change.rolledBack ? { rolledBack: true } : {}),
+    };
+  }
+
+  /** fallback: resolve unambiguous exact title match when caller omits id on complete/reopen/toggle. */
+  private resolveTodoIdByTitle(title: string, method: 'todo_toggle' | 'todo_complete' | 'todo_reopen'): string {
+    const needle = title.trim().toLowerCase();
+    const state = this.store.snapshot;
+    const all: Array<{ id: string; title: string; done: boolean; hasHistory: boolean }> = [
+      ...Object.values(state.todos).map((t) => ({
+        id: t.id,
+        title: t.title,
+        done: t.done,
+        hasHistory: Boolean(t.repeat && t.history?.length),
+      })),
+      ...Object.values(state.fileTodos)
+        .filter((f) => f.status === 'active')
+        .map((f) => ({ id: f.id, title: f.title, done: f.done, hasHistory: false })),
+    ];
+    let matches = all.filter((item) => item.title.trim().toLowerCase() === needle);
+    if (matches.length > 1) {
+      const preferred = method === 'todo_complete'
+        ? matches.filter((m) => !m.done)
+        : method === 'todo_reopen'
+          ? matches.filter((m) => m.done || m.hasHistory)
+          : matches;
+      if (preferred.length === 1) matches = preferred;
+    }
+    if (matches.length === 1) return matches[0].id;
+    if (matches.length > 1) {
+      const hint = matches.slice(0, 5).map((m) => `${m.id}(${singleLine(m.title)})`).join('、');
+      throw new JournalError(`匹配到多条同名待办，请传入明确 id：${hint}`, 400);
+    }
+    throw new JournalError('未找到同名待办，请先调用 kj_todo_list 查询 id。', 404);
+  }
+
+  private async executeTodoBatch(
+    method: 'todo_toggle' | 'todo_complete' | 'todo_reopen',
+    args: Record<string, unknown>,
+    origin: 'bot' | 'panel',
+    now: Date,
+  ) {
+    if (!Array.isArray(args.ids)) throw new JournalError('ids 须为待办 ID 字符串数组。', 400);
+    const idList: string[] = [];
+    if (args.id !== undefined) {
+      if (typeof args.id !== 'string' || !args.id.trim()) throw new JournalError('id 须为非空字符串。', 400);
+      idList.push(args.id.trim());
+    }
+    for (const raw of args.ids) {
+      if (typeof raw !== 'string' || !raw.trim()) throw new JournalError('ids 内每项须为非空字符串。', 400);
+      idList.push(raw.trim());
+    }
+    const uniqueIds = [...new Set(idList)];
+    if (!uniqueIds.length || uniqueIds.length > 50) {
+      throw new JournalError('ids 需包含 1–50 个待办 ID。', 400);
+    }
+    if (method === 'todo_toggle' && args.done !== undefined && typeof args.done !== 'boolean') {
+      throw new JournalError('done must be a boolean.', 400);
+    }
+    if (uniqueIds.some((item) => item.startsWith('md-'))) {
+      await this.syncTodoFile(false);
+    }
+
+    const today = this.localDate();
+    const updated = await this.store.transaction((draft) => {
+      const missing = uniqueIds.filter((item) =>
+        item.startsWith('md-') ? !Object.hasOwn(draft.fileTodos, item) : !Object.hasOwn(draft.todos, item));
+      if (missing.length) {
+        throw new JournalError(`未找到待办 id：${missing.slice(0, 5).join('、')}`, 404);
+      }
+      const items: Array<{
+        record: Todo | FileTodoEntry;
+        source: 'journal' | 'file';
+        repeated?: boolean;
+        completedDate?: CivilDate;
+        nextDueDate?: CivilDate;
+        rolledBack?: boolean;
+      }> = [];
+      for (const item of uniqueIds) {
+        if (item.startsWith('md-')) {
+          const prev = draft.fileTodos[item];
+          const nextDone = method === 'todo_complete'
+            ? true
+            : method === 'todo_reopen'
+              ? false
+              : (typeof args.done === 'boolean' ? args.done : !prev.done);
+          const next = updateFileTodoOverlay({ done: nextDone }, draft, now, prev);
+          draft.fileTodos[next.id] = next;
+          items.push({ record: next, source: 'file' });
+        } else {
+          const prev = draft.todos[item];
+          if (prev.repeat) {
+            if (method === 'todo_reopen' || (method === 'todo_toggle' && args.done === false)) {
+              const rolled = rollbackRecurringTodo(prev, now);
+              draft.todos[rolled.record.id] = rolled.record;
+              items.push({ record: rolled.record, source: 'journal', rolledBack: true });
+            } else {
+              const advanced = completeRecurringTodo(prev, today, now);
+              draft.todos[advanced.record.id] = advanced.record;
+              items.push({
+                record: advanced.record,
+                source: 'journal',
+                repeated: true,
+                completedDate: advanced.completedDate,
+                nextDueDate: advanced.nextDueDate,
+              });
+            }
+          } else {
+            const nextDone = method === 'todo_complete'
+              ? true
+              : method === 'todo_reopen'
+                ? false
+                : (typeof args.done === 'boolean' ? args.done : !prev.done);
+            const next = saveTodo({ done: nextDone }, draft, now, prev, today);
+            draft.todos[next.id] = next;
+            items.push({ record: next, source: 'journal' });
+          }
+        }
+      }
+      return items;
+    });
+
+    const runtime = this.runtime;
+    if (runtime && !runtime.signal.signal.aborted) {
+      let touchedJournal = false;
+      for (const entry of updated) {
+        if (entry.source === 'journal') {
+          touchedJournal = true;
+          if (origin === 'panel') {
+            this.queuePanel(runtime, method, entry.record as Todo, {
+              doneChanged: true,
+              repeated: entry.repeated,
+              nextDueDate: entry.nextDueDate,
+              rolledBack: entry.rolledBack,
+            });
+          }
+        } else if (origin === 'panel') {
+          this.queueFileTodoPanel(runtime, entry.record as FileTodoEntry, false);
+        }
+      }
+      if (touchedJournal && runtime.syncConfig.enabled) {
+        this.syncStatus = { ...this.syncStatus, mode: 'pending-sync' };
+        this.kickSync(runtime);
+      }
+    }
+    return { batch: true, count: updated.length, items: updated, sync: this.syncStatus.mode };
   }
 
   private async executeTimetableMutation(
@@ -942,7 +1174,7 @@ export class KeepsakeJournalWorld implements World {
   }
 
   private async executeFileTodo(
-    method: 'todo_toggle' | 'todo_update' | 'todo_delete',
+    method: 'todo_toggle' | 'todo_complete' | 'todo_reopen' | 'todo_update' | 'todo_delete',
     args: Record<string, unknown>,
     origin: 'bot' | 'panel',
     now: Date,
@@ -950,13 +1182,23 @@ export class KeepsakeJournalWorld implements World {
     if (method === 'todo_delete') {
       throw new JournalError('外部 todo.md 条目不会在手账中直接删除；在原文件移除后会自动归入时光留痕。', 400);
     }
+    if ((method === 'todo_toggle' || method === 'todo_update') && args.done !== undefined && typeof args.done !== 'boolean') {
+      throw new JournalError('done must be a boolean.', 400);
+    }
     const existing = findRecord(this.store.snapshot.fileTodos, args.id);
-    const nextDone = method === 'todo_toggle'
-      ? (typeof args.done === 'boolean' ? args.done : !existing.done)
-      : (typeof args.done === 'boolean' ? args.done : existing.done);
+    const nextDone = method === 'todo_complete'
+      ? true
+      : method === 'todo_reopen'
+        ? false
+        : method === 'todo_toggle'
+          ? (typeof args.done === 'boolean' ? args.done : !existing.done)
+          : (typeof args.done === 'boolean' ? args.done : existing.done);
+    const doneChanged = nextDone !== existing.done;
+    const isCompletionOp = method === 'todo_toggle' || method === 'todo_complete' || method === 'todo_reopen' ||
+      (method === 'todo_update' && doneChanged);
 
     let writeResult: { written: boolean; reason?: string; reasonCode?: 'unconfigured' | 'not_found' } = { written: false };
-    if (method === 'todo_toggle' && origin === 'panel' && this.ctx.cfg.todoFileWriteBack && existing.status === 'active') {
+    if (isCompletionOp && origin === 'panel' && this.ctx.cfg.todoFileWriteBack && existing.status === 'active') {
       const target = normalizeSourcePath(this.ctx.cfg.todoFilePath ?? '');
       if (target && target === existing.sourcePath) {
         writeResult = await writeBackTodoCheck(target, existing, nextDone);
@@ -969,7 +1211,7 @@ export class KeepsakeJournalWorld implements World {
 
     const updated = await this.store.transaction((draft) => {
       const prev = findRecord(draft.fileTodos, args.id);
-      const input = method === 'todo_toggle' ? { done: nextDone } : args;
+      const input = method === 'todo_update' ? args : { done: nextDone };
       const next = updateFileTodoOverlay(input, draft, now, prev);
       if (writeResult.written) next.fileChecked = next.done;
       draft.fileTodos[next.id] = next;
@@ -977,7 +1219,7 @@ export class KeepsakeJournalWorld implements World {
     });
 
     const runtime = this.runtime;
-    if (runtime && !runtime.signal.signal.aborted && origin === 'panel' && method === 'todo_toggle') {
+    if (runtime && !runtime.signal.signal.aborted && origin === 'panel' && isCompletionOp) {
       this.queueFileTodoPanel(runtime, updated, writeResult.written);
     }
     return {
@@ -989,12 +1231,34 @@ export class KeepsakeJournalWorld implements World {
     };
   }
 
-  private queuePanel(runtime: Runtime, method: string, record: Moment | Todo) {
+  private queuePanel(
+    runtime: Runtime,
+    method: string,
+    record: Moment | Todo,
+    meta: { doneChanged?: boolean; repeated?: boolean; nextDueDate?: CivilDate; rolledBack?: boolean } = {},
+  ) {
     const cfg = this.ctx.cfg;
     if (!cfg.notifyOnPanelChange) return;
     const date = 'kind' in record ? record.date : record.dueDate;
-    const toggle = method === 'todo_toggle' && 'done' in record;
+    const toggle = (method === 'todo_toggle' || method === 'todo_complete' || method === 'todo_reopen' ||
+      (method === 'todo_update' && meta.doneChanged)) && 'done' in record;
     if (method !== 'moment_add' && cfg.panelChangePolicy !== 'all' && !(toggle && record.priority === 'high')) return;
+    if (meta.repeated && 'done' in record) {
+      this.panelQueue.set(
+        record.id,
+        `完成 ${singleLine(record.title)}${meta.nextDueDate ? `（已顺延至 ${meta.nextDueDate}）` : ''}`,
+      );
+      this.schedulePanelFlush(runtime);
+      return;
+    }
+    if (meta.rolledBack && 'done' in record) {
+      this.panelQueue.set(
+        record.id,
+        `撤销完成 ${singleLine(record.title)}${date ? `（恢复至 ${date}）` : ''}`,
+      );
+      this.schedulePanelFlush(runtime);
+      return;
+    }
     const action = toggle ? (record.done ? '完成' : '重新打开')
       : method.endsWith('_add') ? '新增' : method.endsWith('_delete') ? '删除' : '更新';
     this.panelQueue.set(record.id, action + ' ' + singleLine(record.title) + (date ? ' ' + date : ''));

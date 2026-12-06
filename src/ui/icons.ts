@@ -6,7 +6,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
  * Unified UI icon renderer backed by local Phosphor Icons Duotone assets
  * (`assets/icons/phosphor/`, MIT License — see `ASSETS_LICENSE.md`) plus two
- * lightweight handcrafted stationery ornaments (`seal` and `botanical`).
+ * lightweight handcrafted stationery ornaments (`seal` and `check`).
  * Rendered strictly via `document.createElementNS` with zero `innerHTML`.
  */
 const PHOSPHOR_MAP = {
@@ -49,9 +49,17 @@ const PHOSPHOR_MAP = {
   health: 'heartbeat',
   star: 'star',
   sealCheck: 'seal-check',
+  pin: 'push-pin',
+  archive: 'archive',
+  restore: 'arrow-counter-clockwise',
+  info: 'info',
+  copy: 'copy',
+  external: 'arrow-square-out',
+  list: 'list-bullets',
+  download: 'download-simple',
 } as const satisfies Record<string, PhosphorIconId>;
 
-export type IconName = keyof typeof PHOSPHOR_MAP | 'seal' | 'botanical' | 'check';
+export type IconName = keyof typeof PHOSPHOR_MAP | 'seal' | 'check';
 
 export function phosphorSvg(doc: Document, id: PhosphorIconId, size = 18, className = ''): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, 'svg');
@@ -71,7 +79,7 @@ export function phosphorSvg(doc: Document, id: PhosphorIconId, size = 18, classN
   return svg;
 }
 
-function renderCustomOrnament(doc: Document, name: 'seal' | 'botanical' | 'check', size: number, className: string): SVGSVGElement {
+function renderCustomOrnament(doc: Document, name: 'seal' | 'check', size: number, className: string): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('aria-hidden', 'true');
@@ -89,32 +97,6 @@ function renderCustomOrnament(doc: Document, name: 'seal' | 'botanical' | 'check
     p.setAttribute('stroke-linecap', 'round');
     p.setAttribute('stroke-linejoin', 'round');
     svg.appendChild(p);
-    return svg;
-  }
-
-  if (name === 'botanical') {
-    svg.setAttribute('viewBox', '0 0 120 48');
-    svg.setAttribute('width', String(size));
-    svg.setAttribute('height', String(Math.round(size * 0.4)));
-    const paths = [
-      { d: 'M8 38C28 36 52 26 84 18c12-3 22-4 30-3', stroke: 'currentColor', sw: '1.2', op: '0.28' },
-      { d: 'M36 30c-2-8 3-14 11-14-1 8-5 13-11 14Z', fill: 'currentColor', op: '0.16' },
-      { d: 'M62 23c1-8 7-13 15-12-2 7-8 12-15 12Z', fill: 'currentColor', op: '0.16' },
-      { d: 'M88 17c4-6 10-9 17-7-4 6-10 8-17 7Z', fill: 'currentColor', op: '0.14' },
-      { d: 'M48 28c4 6 10 9 16 7-3-6-9-8-16-7Z', fill: 'currentColor', op: '0.14' },
-    ];
-    for (const p of paths) {
-      const node = doc.createElementNS(SVG_NS, 'path');
-      node.setAttribute('d', p.d);
-      if (p.stroke) {
-        node.setAttribute('stroke', p.stroke);
-        node.setAttribute('stroke-width', p.sw);
-        node.setAttribute('stroke-linecap', 'round');
-      }
-      if (p.fill) node.setAttribute('fill', p.fill);
-      node.setAttribute('opacity', p.op);
-      svg.appendChild(node);
-    }
     return svg;
   }
 
@@ -150,7 +132,7 @@ function renderCustomOrnament(doc: Document, name: 'seal' | 'botanical' | 'check
 }
 
 export function svgIcon(doc: Document, name: IconName, size = 18, className = ''): SVGSVGElement {
-  if (name === 'seal' || name === 'botanical' || name === 'check') {
+  if (name === 'seal' || name === 'check') {
     return renderCustomOrnament(doc, name, size, className);
   }
   return phosphorSvg(doc, PHOSPHOR_MAP[name], size, className);

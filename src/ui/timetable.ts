@@ -3,7 +3,7 @@ import type {
 } from '../model.ts';
 import type { ResolvedClassOccurrence } from '../timetable.ts';
 import { localizeProfileName } from './calendar-locale.ts';
-import { fmtUi, pickBrowserLocale } from './i18n.ts';
+import { fmtUi, formatTodoRepeatLabel, pickBrowserLocale } from './i18n.ts';
 import { svgIcon } from './icons.ts';
 import { openModalShell, openTodoModal } from './modals.ts';
 import {
@@ -87,35 +87,25 @@ export function renderTimetableView(
     }
   }
 
-  // 1. Top Term & Week Control Bar
+  // 1. Compact Single-Header Term & Week Control Bar
   const toolbar = el(doc, 'section', 'mtj-paper-sheet mtj-tt-toolbar');
   const topRow = el(doc, 'div', 'mtj-tt-top-row');
 
-  const titleBox = el(doc, 'div', 'mtj-head-stack');
+  const leftGroup = el(doc, 'div', 'mtj-tt-left-group');
   const titleLine = el(doc, 'div', 'mtj-tt-title-line');
   titleLine.append(
     el(doc, 'h3', 'mtj-section-title', term ? term.name : dict['ui.tt.unconfigured']),
   );
-  if (term) {
-    const statusText = tt.termStatus.status === 'in_term'
-      ? fmtUi(dict['ui.tt.weekLabel'], { week: tt.termStatus.week!, total: term.totalWeeks })
-      : tt.termStatus.status === 'before_term'
-        ? fmtUi(dict['ui.tt.beforeTerm'], { days: tt.termStatus.daysUntilStart ?? 0 })
-        : dict['ui.tt.afterTerm'];
-    titleLine.append(el(doc, 'span', 'mtj-un-pill', statusText));
-    (titleLine.lastElementChild as HTMLElement).dataset.tone = tt.termStatus.status === 'in_term' ? 'lavender' : 'slate';
+  if (term && tt.termStatus.status !== 'in_term') {
+    const statusText = tt.termStatus.status === 'before_term'
+      ? fmtUi(dict['ui.tt.beforeTerm'], { days: tt.termStatus.daysUntilStart ?? 0 })
+      : dict['ui.tt.afterTerm'];
+    const st = el(doc, 'span', 'mtj-un-pill', statusText);
+    st.dataset.tone = 'slate';
+    titleLine.append(st);
   }
-  const subDesc = term
-    ? fmtUi(dict['ui.tt.subActive'], {
-      start: weekDays[0].date,
-      end: weekDays[6].date,
-      profile: localizeProfileName(profile, dict),
-      count: tt.courses.filter((c) => !c.archived).length,
-    })
-    : dict['ui.tt.subUnconfigured'];
-  titleBox.append(titleLine, el(doc, 'p', 'mtj-desc', subDesc));
+  leftGroup.append(titleLine);
 
-  const controls = el(doc, 'div', 'mtj-tt-controls');
   const setWeek = (next: number, dir: 'prev' | 'next' | '' = '') => {
     viewState.selectedWeek = Math.min(Math.max(1, next), totalWeeks);
     viewState.flipDir = dir;
@@ -123,7 +113,7 @@ export function renderTimetableView(
     onRerender();
   };
 
-  // Week navigation
+  // Week navigation inline with term title
   const weekNav = el(doc, 'div', 'mtj-tt-week-nav');
   const prevW = el(doc, 'button', 'mtj-btn icon soft');
   prevW.type = 'button';
@@ -157,23 +147,16 @@ export function renderTimetableView(
   nextW.addEventListener('click', () => setWeek(activeWeek + 1, 'next'), { signal });
 
   weekNav.append(prevW, weekSel, nextW);
-  if (currentWeek) {
-    const isAtCurrentWeek = activeWeek === currentWeek;
-    const backBtn = el(
-      doc,
-      'button',
-      isAtCurrentWeek ? 'mtj-btn sm soft mtj-tt-this-week-btn' : 'mtj-btn sm soft mtj-tt-this-week-btn is-away',
-      isAtCurrentWeek ? dict['ui.btn.atThisWeek'] : dict['ui.btn.thisWeek'],
-    );
+  if (currentWeek && activeWeek !== currentWeek) {
+    const backBtn = el(doc, 'button', 'mtj-btn sm soft mtj-tt-this-week-btn is-away', dict['ui.btn.thisWeek']);
     backBtn.type = 'button';
-    backBtn.disabled = isAtCurrentWeek;
-    backBtn.setAttribute('aria-label', isAtCurrentWeek ? dict['ui.btn.atThisWeek'] : dict['ui.btn.thisWeek']);
-    backBtn.addEventListener('click', () => {
-      if (activeWeek === currentWeek) return;
-      setWeek(currentWeek, currentWeek > activeWeek ? 'next' : 'prev');
-    }, { signal });
+    backBtn.setAttribute('aria-label', dict['ui.btn.thisWeek']);
+    backBtn.addEventListener('click', () => setWeek(currentWeek, currentWeek > activeWeek ? 'next' : 'prev'), { signal });
     weekNav.append(backBtn);
   }
+  leftGroup.append(weekNav);
+
+  const controls = el(doc, 'div', 'mtj-tt-controls');
 
   // Summer / Winter profile quick switcher
   const profileIds = term ? Object.values(term.profiles) : [];
@@ -185,6 +168,7 @@ export function renderTimetableView(
       btn.type = 'button';
       btn.addEventListener('click', async () => {
         if (p.id === profile.id) return;
+        btn.disabled = true;
         try {
           await adapter.mutate('timetable_term_set', { activeProfileId: p.id });
           if (adapter.signal.aborted) return;
@@ -192,6 +176,7 @@ export function renderTimetableView(
           adapter.toast(fmtUi(dict['ui.tt.switchedProfileToast'], { name: displayName }));
         } catch (err) {
           adapter.toast(err instanceof Error ? err.message : String(err), 'bad');
+          btn.disabled = false;
         }
       }, { signal });
       profGroup.append(btn);
@@ -199,51 +184,60 @@ export function renderTimetableView(
     controls.append(profGroup);
   }
 
-  controls.append(weekNav);
-  topRow.append(titleBox, controls);
-
-  // Action row
-  const actionRow = el(doc, 'div', 'mtj-row-wrap mtj-tt-actions-row');
-  const addCourseBtn = el(doc, 'button', 'mtj-btn sm primary');
-  addCourseBtn.type = 'button';
-  addCourseBtn.append(svgIcon(doc, 'plus', 14), el(doc, 'span', '', dict['ui.btn.addCourse']));
-  addCourseBtn.addEventListener('click', () => openCourseModal(root, adapter, snap, onChanged), { signal });
-
-  const overrideBtn = el(doc, 'button', 'mtj-btn sm');
+  const activeCourseCount = tt.courses.filter((c) => !c.archived).length;
+  const overrideBtn = el(doc, 'button', 'mtj-btn sm soft');
   overrideBtn.type = 'button';
-  overrideBtn.append(svgIcon(doc, 'swap', 14), el(doc, 'span', '', dict['ui.btn.addOverride']));
+  overrideBtn.title = dict['ui.btn.addOverride'];
+  overrideBtn.append(svgIcon(doc, 'swap', 14), el(doc, 'span', '', dict['ui.tt.btnOverrideShort']));
   overrideBtn.addEventListener('click', () => openOverrideModal(root, adapter, snap, onChanged, { defaultDate: snap.today }), { signal });
 
-  const termBtn = el(doc, 'button', 'mtj-btn sm soft');
-  termBtn.type = 'button';
-  termBtn.append(svgIcon(doc, 'sliders', 14), el(doc, 'span', '', dict['ui.btn.termSettings']));
-  termBtn.addEventListener('click', () => openTermModal(root, adapter, snap, onChanged), { signal });
-
-  const listBtn = el(doc, 'button', 'mtj-btn sm soft', `${dict['ui.btn.courseList']} (${tt.courses.filter((c) => !c.archived).length})`);
+  const listBtn = el(doc, 'button', 'mtj-btn sm soft');
   listBtn.type = 'button';
+  listBtn.title = dict['ui.btn.courseList'];
+  listBtn.append(svgIcon(doc, 'list', 14), el(doc, 'span', '', fmtUi(dict['ui.tt.btnCoursesShort'], { count: activeCourseCount })));
   listBtn.addEventListener('click', () => openCourseListModal(root, adapter, snap, onChanged), { signal });
 
-  actionRow.append(addCourseBtn, overrideBtn, termBtn, listBtn);
-  toolbar.append(topRow, actionRow);
+  const termBtn = el(doc, 'button', 'mtj-btn icon soft');
+  termBtn.type = 'button';
+  termBtn.title = dict['ui.btn.termSettings'];
+  termBtn.setAttribute('aria-label', dict['ui.btn.termSettings']);
+  termBtn.append(svgIcon(doc, 'sliders', 15));
+  termBtn.addEventListener('click', () => openTermModal(root, adapter, snap, onChanged), { signal });
 
-  // Today / Tomorrow Brief Ticket Strip
-  const brief = el(doc, 'div', 'mtj-tt-brief');
+  controls.append(overrideBtn, listBtn, termBtn);
+  topRow.append(leftGroup, controls);
+  toolbar.append(topRow);
+
+  // Quiet single-line status bar (replaces verbose desc + multi-pill ticket strip)
+  const statusLine = el(doc, 'div', 'mtj-tt-status-line');
+  if (term) {
+    statusLine.append(el(doc, 'span', 'mtj-tt-status-seg', fmtUi(dict['ui.tt.subActive'], {
+      start: weekDays[0].date.slice(5),
+      end: weekDays[6].date.slice(5),
+      profile: localizeProfileName(profile, dict),
+    })));
+  } else {
+    statusLine.append(el(doc, 'span', 'mtj-tt-status-seg', dict['ui.tt.subUnconfigured']));
+  }
+
   const todayItems = tt.todaySchedule.items;
   const ongoing = todayItems.find((i) => i.liveStatus === 'in_progress');
   const upcoming = todayItems.find((i) => i.liveStatus === 'upcoming');
-  const todayPill = el(doc, 'span', 'mtj-un-pill', todayItems.length
+  const todayText = todayItems.length
     ? fmtUi(dict['ui.tt.todayCount'], { label: dict['ui.tt.todayClasses'], count: todayItems.length }) +
       (ongoing
         ? fmtUi(dict['ui.tt.todayOngoing'], { title: ongoing.title })
         : upcoming
           ? fmtUi(dict['ui.tt.todayNext'], { time: upcoming.startTime ?? '', title: upcoming.title })
           : dict['ui.tt.todayDone'])
-    : dict['ui.tt.noClassToday']);
-  todayPill.dataset.tone = ongoing ? 'mint' : todayItems.length ? 'sky' : 'slate';
-  brief.append(todayPill);
+    : dict['ui.tt.noClassToday'];
+  statusLine.append(
+    el(doc, 'span', 'mtj-tt-status-sep', '·'),
+    el(doc, 'span', ongoing ? 'mtj-tt-status-seg is-live' : 'mtj-tt-status-seg', todayText),
+  );
 
   const early = tt.tomorrowEarly;
-  const earlyPill = el(doc, 'span', 'mtj-un-pill', early.earlyClasses.length
+  const earlyText = early.earlyClasses.length
     ? fmtUi(dict['ui.tt.tomorrowEarlyDetail'], {
       label: dict['ui.tt.tomorrowEarly'],
       time: early.earlyClasses[0].startTime ?? '',
@@ -255,10 +249,12 @@ export function renderTimetableView(
         label: dict['ui.tt.tomorrowNoEarly'],
         time: early.firstClass?.startTime ?? '',
       })
-      : dict['ui.tt.tomorrowNoClass']);
-  earlyPill.dataset.tone = early.earlyClasses.length ? 'amber' : 'mint';
-  brief.append(earlyPill);
-  toolbar.append(brief);
+      : dict['ui.tt.tomorrowNoClass'];
+  statusLine.append(
+    el(doc, 'span', 'mtj-tt-status-sep', '·'),
+    el(doc, 'span', early.earlyClasses.length ? 'mtj-tt-status-seg is-warn' : 'mtj-tt-status-seg', earlyText),
+  );
+  toolbar.append(statusLine);
 
   // Active Overrides strip for this week
   if (activeWeekOverrides.length) {
@@ -531,7 +527,28 @@ function openOccurrenceDetailModal(
     }
     info.append(sec);
 
-    const linkedTodos = snap.todos.filter((t) => t.linkedCourseId === course.id);
+    const linkedTodos: Array<{
+      id: string;
+      title: string;
+      done: boolean;
+      dueDate?: string;
+      repeatLabel?: string;
+      isFile: boolean;
+    }> = [
+      ...snap.todos
+        .filter((t) => t.linkedCourseId === course.id)
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          done: t.done,
+          dueDate: t.dueDate,
+          repeatLabel: t.repeat ? formatTodoRepeatLabel(t.repeat, dict) : undefined,
+          isFile: false,
+        })),
+      ...snap.fileTodos
+        .filter((f) => f.status === 'active' && f.linkedCourseId === course.id)
+        .map((f) => ({ id: f.id, title: f.title, done: f.done, dueDate: f.dueDate, isFile: true })),
+    ];
     const todoBlock = el(doc, 'div', 'mtj-tt-detail-block');
     const tHead = el(doc, 'div', 'mtj-row-wrap');
     tHead.style.justifyContent = 'space-between';
@@ -551,18 +568,47 @@ function openOccurrenceDetailModal(
         const cb = el(doc, 'input');
         cb.type = 'checkbox';
         cb.checked = todo.done;
+        const formatLinkedLabel = (due?: string) =>
+          todo.title +
+          (due ? ` (${due})` : '') +
+          (todo.repeatLabel ? ` · ${todo.repeatLabel}` : '') +
+          (todo.isFile ? ' · todo.md' : '');
+        const labelSpan = el(doc, 'span', todo.done ? 'mtj-strike' : '', formatLinkedLabel(todo.dueDate));
         cb.addEventListener('change', async () => {
+          const nextDone = cb.checked;
           cb.disabled = true;
           try {
-            await adapter.mutate('todo_toggle', { id: todo.id, done: cb.checked });
+            const res = await adapter.mutate('todo_toggle', { id: todo.id, done: nextDone }) as {
+              fileWritten?: boolean;
+              fileNote?: string;
+              fileNoteCode?: 'unconfigured' | 'not_found';
+              repeated?: boolean;
+              nextDueDate?: string;
+            };
+            if (res?.repeated && res.nextDueDate) {
+              cb.checked = false;
+              labelSpan.className = '';
+              labelSpan.textContent = formatLinkedLabel(res.nextDueDate);
+              adapter.toast(fmtUi(dict['ui.todo.repeat.advancedToast'], { date: res.nextDueDate }));
+            } else {
+              labelSpan.className = nextDone ? 'mtj-strike' : '';
+            }
             await onChanged();
+            if (todo.isFile) {
+              if (res?.fileWritten) adapter.toast(dict['ui.todo.fileWrittenToast']);
+              else if (res?.fileNoteCode === 'unconfigured') adapter.toast(dict['ui.todo.fileNoteUnconfigured']);
+              else if (res?.fileNoteCode === 'not_found') adapter.toast(dict['ui.todo.fileNoteNotFound']);
+              else if (res?.fileNote) adapter.toast(res.fileNote);
+              else adapter.toast(nextDone ? dict['ui.todo.fileCheckedToast'] : dict['ui.todo.fileReopenedToast']);
+            }
           } catch (e) {
             adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
-            cb.checked = !cb.checked;
+            cb.checked = !nextDone;
+          } finally {
             cb.disabled = false;
           }
         }, { signal });
-        row.append(cb, el(doc, 'span', todo.done ? 'mtj-strike' : '', todo.title + (todo.dueDate ? ` (${todo.dueDate})` : '')));
+        row.append(cb, labelSpan);
         todoBlock.append(row);
       }
     } else {
@@ -1384,25 +1430,37 @@ function openCourseListModal(
     main.append(titleLine, el(doc, 'div', 'mtj-mini-item-meta', desc));
 
     const ops = el(doc, 'div', 'mtj-todo-ops');
-    const editBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.btn.edit']);
+    const editBtn = el(doc, 'button', 'mtj-icon-btn subtle');
     editBtn.type = 'button';
+    editBtn.title = dict['ui.btn.edit'];
+    editBtn.setAttribute('aria-label', dict['ui.btn.edit']);
+    editBtn.append(svgIcon(doc, 'edit', 14));
     editBtn.addEventListener('click', () => {
       close();
       openCourseModal(container, adapter, snap, onChanged, c);
     }, { signal });
-    const delBtn = el(doc, 'button', 'mtj-btn sm danger', dict['ui.btn.delete']);
+    const delBtn = el(doc, 'button', 'mtj-icon-btn subtle danger');
     delBtn.type = 'button';
+    delBtn.title = dict['ui.btn.delete'];
+    delBtn.setAttribute('aria-label', dict['ui.btn.delete']);
+    delBtn.append(svgIcon(doc, 'trash', 14));
     delBtn.addEventListener('click', async () => {
       if (!await adapter.confirm(
         fmtUi(dict['ui.tt.deleteCourseTitle'], { title: c.title }),
         dict['ui.tt.deleteCourseShortBody'],
         true,
       )) return;
-      await adapter.mutate('timetable_course_delete', { id: c.id, cascadeTodos: false });
-      if (adapter.signal.aborted) return;
-      close();
-      await onChanged();
-      adapter.toast(dict['ui.tt.deletedCourseToast']);
+      delBtn.disabled = true;
+      try {
+        await adapter.mutate('timetable_course_delete', { id: c.id, cascadeTodos: false });
+        if (adapter.signal.aborted) return;
+        close();
+        await onChanged();
+        adapter.toast(dict['ui.tt.deletedCourseToast']);
+      } catch (e) {
+        adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+        delBtn.disabled = false;
+      }
     }, { signal });
     ops.append(editBtn, delBtn);
     row.append(main, ops);

@@ -8,9 +8,11 @@ import {
   isoWeekdayFromDate, localizeCalendarBadge, localizeFestival, localizeHolidayName,
   localizeLunarText, localizeSolarTerm, solarTermSlug,
 } from './calendar-locale.ts';
-import { CALENDAR_LEGEND_KINDS, getMarkDef, resolveDayMarks, resolveMomentMarkKind } from './calendar-marks.ts';
-import { fmtUi, pickBrowserLocale } from './i18n.ts';
-import { calendarMarkSvg, svgIcon } from './icons.ts';
+import {
+  CALENDAR_LEGEND_KINDS, CALENDAR_STICKER_LEGEND_KINDS, getMarkDef, resolveDayMarks, resolveMomentMarkKind,
+} from './calendar-marks.ts';
+import { fmtUi, formatTodoRepeatLabel, pickBrowserLocale } from './i18n.ts';
+import { calendarMarkSvg, svgIcon, type IconName } from './icons.ts';
 import { openMomentModal, openSyncDrawer, openTodoModal } from './modals.ts';
 import { openCourseModal, renderTimetableView, type TimetableViewState } from './timetable.ts';
 import { courseTitleMapUi, resolveDayUi } from './timetable-calc.ts';
@@ -71,13 +73,6 @@ function wrapAdaptiveScrollWell(doc: Document, listEl: HTMLElement, signal: Abor
   return wrap;
 }
 
-const KIND_TONE: Record<Moment['kind'], string> = {
-  countdown: 'gold',
-  anniversary: 'rose',
-  recurring: 'sage',
-  event: 'plum',
-};
-
 function kindLabel(kind: Moment['kind'], dict: Record<string, string>): string {
   return dict[`ui.kind.${kind}`] ?? kind;
 }
@@ -105,6 +100,21 @@ function computeMarginWhisper(snap: JournalSnapshot, language: string, dict: Rec
     return dict['ui.whisper.noEarlyClass'];
   }
   return dict['ui.whisper.default'];
+}
+
+function iconBtn(
+  doc: Document,
+  icon: IconName,
+  label: string,
+  extraCls = '',
+  size = 15,
+): HTMLButtonElement {
+  const btn = el(doc, 'button', extraCls ? `mtj-icon-btn ${extraCls}` : 'mtj-icon-btn');
+  btn.type = 'button';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.append(svgIcon(doc, icon, size));
+  return btn;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -220,9 +230,11 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
   let coverFraming = false;
   let coverDraftPos: CoverPosition = { ...DEFAULT_COVER_POS };
   let coverSaving = false;
+  let legendExpanded = Boolean(adapter.getMemo<boolean>('legendExpanded', false));
   let loadedFontRev = '';
   let activeFontFace: FontFace | null = null;
   let fontLoadSeq = 0;
+  let refreshSeq = 0;
   const expandedFileIds = new Set<string>();
   let loading = true;
   let loadError = '';
@@ -336,9 +348,10 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
   }
 
   async function refreshAll(opts: { reloadCalendar?: boolean; skipRender?: boolean } = {}) {
+    const seq = ++refreshSeq;
     try {
       const next = await adapter.getState();
-      if (adapter.signal.aborted) return;
+      if (adapter.signal.aborted || seq !== refreshSeq) return;
       const firstLoad = !snapshot;
       snapshot = next;
       loadError = '';
@@ -349,20 +362,24 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       }
       syncUiVisualPrefs(next);
       await syncJournalFont(next);
-      if (adapter.signal.aborted) return;
+      if (adapter.signal.aborted || seq !== refreshSeq) return;
       if (!opts.skipRender) {
         await syncCoverAsset(next);
-        if (adapter.signal.aborted) return;
+        if (adapter.signal.aborted || seq !== refreshSeq) return;
         if (firstLoad || opts.reloadCalendar || !calendar || calendar.year !== viewYear || calendar.month !== viewMonth) {
-          calendar = await adapter.getCalendar(viewYear, viewMonth);
-          if (adapter.signal.aborted) return;
+          const nextCal = await adapter.getCalendar(viewYear, viewMonth);
+          if (adapter.signal.aborted || seq !== refreshSeq) return;
+          calendar = nextCal;
         }
       }
     } catch (error) {
+      if (seq !== refreshSeq) return;
       loadError = error instanceof Error ? error.message : String(error);
     } finally {
-      loading = false;
-      if (!adapter.signal.aborted && (!opts.skipRender || !snapshot)) render();
+      if (seq === refreshSeq) {
+        loading = false;
+        if (!adapter.signal.aborted && (!opts.skipRender || !snapshot)) render();
+      }
     }
   }
 
@@ -391,40 +408,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
   }
 
   function renderMasthead(snap: JournalSnapshot, dict: Record<string, string>, signal: AbortSignal): HTMLElement {
-    const header = el(doc, 'header', 'mtj-masthead');
-
-    const brand = el(doc, 'div', 'mtj-brand');
-    const crest = el(doc, 'div', 'mtj-crest');
-    crest.append(svgIcon(doc, 'book', 22));
-    const titles = el(doc, 'div', 'mtj-title-group');
-    titles.append(el(doc, 'h2', 'mtj-title', dict['ui.brand']));
-    const todayLine = el(doc, 'div', 'mtj-today-line');
-    const lunarToday = localizeLunarText(snap.lunar, snap.todayMeta.lunarDay, adapter.language).full;
-    todayLine.append(el(doc, 'span', '', fmtUi(dict['ui.masthead.lunarLine'], {
-      date: formatDateLocale(snap.today, adapter.language, dict),
-      lunar: lunarToday,
-    })));
-    if (snap.timetable.termStatus.week) {
-      const wk = el(doc, 'span', 'mtj-un-pill', fmtUi(dict['ui.masthead.weekPill'], { week: snap.timetable.termStatus.week }));
-      wk.dataset.tone = 'lavender';
-      todayLine.append(wk);
-    }
-    if (snap.todayMeta.jieQi) {
-      todayLine.append(el(doc, 'span', 'mtj-pill gold', localizeSolarTerm(snap.todayMeta.jieQi, adapter.language, false)));
-    }
-    if (snap.todayMeta.festivals.length) {
-      todayLine.append(el(doc, 'span', 'mtj-pill rose', localizeFestival(snap.todayMeta.festivals[0], adapter.language, false)));
-    }
-    if (snap.todayMeta.holiday) {
-      todayLine.append(el(
-        doc,
-        'span',
-        snap.todayMeta.holiday.kind === 'off' ? 'mtj-pill sage' : 'mtj-pill amber',
-        formatHolidayMastheadPill(snap.todayMeta.holiday, adapter.language, dict),
-      ));
-    }
-    titles.append(todayLine);
-    brand.append(crest, titles);
+    const header = el(doc, 'header', adapter.mode === 'host' ? 'mtj-masthead is-host' : 'mtj-masthead');
 
     const openTodosCount = snap.todos.filter((t) => !t.done).length +
       snap.fileTodos.filter((f) => f.status === 'active' && !f.done).length;
@@ -435,51 +419,88 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
 
     const calTab = el(doc, 'button', activeTab === 'calendar' ? 'mtj-tab active' : 'mtj-tab');
     calTab.type = 'button';
-    calTab.append(svgIcon(doc, 'calendar', 16), el(doc, 'span', '', dict['ui.tab.calendar']));
+    calTab.append(svgIcon(doc, 'calendar', 15), el(doc, 'span', '', dict['ui.tab.calendar']));
     calTab.addEventListener('click', () => switchTab('calendar'), { signal });
 
     const ttTab = el(doc, 'button', activeTab === 'timetable' ? 'mtj-tab active' : 'mtj-tab');
     ttTab.type = 'button';
-    ttTab.append(svgIcon(doc, 'timetable', 16), el(doc, 'span', '', dict['ui.tab.timetable']));
+    ttTab.append(svgIcon(doc, 'timetable', 15), el(doc, 'span', '', dict['ui.tab.timetable']));
     if (todayClassesCount > 0) ttTab.append(el(doc, 'span', 'mtj-count-pill sky', String(todayClassesCount)));
     ttTab.addEventListener('click', () => switchTab('timetable'), { signal });
 
     const todoTab = el(doc, 'button', activeTab === 'todos' ? 'mtj-tab active' : 'mtj-tab');
     todoTab.type = 'button';
-    todoTab.append(svgIcon(doc, 'todo', 16), el(doc, 'span', '', dict['ui.tab.todos']));
+    todoTab.append(svgIcon(doc, 'todo', 15), el(doc, 'span', '', dict['ui.tab.todos']));
     if (openTodosCount > 0) todoTab.append(el(doc, 'span', 'mtj-count-pill', String(openTodosCount)));
     todoTab.addEventListener('click', () => switchTab('todos'), { signal });
 
     nav.append(calTab, ttTab, todoTab);
 
+    const todayLine = el(doc, 'div', 'mtj-today-line');
+    const lunarToday = localizeLunarText(snap.lunar, snap.todayMeta.lunarDay, adapter.language).full;
+    const dateParts = [fmtUi(dict['ui.masthead.lunarLine'], {
+      date: formatDateLocale(snap.today, adapter.language, dict),
+      lunar: lunarToday,
+    })];
+    if (snap.timetable.termStatus.week) {
+      dateParts.push(fmtUi(dict['ui.masthead.weekPill'], { week: snap.timetable.termStatus.week }));
+    }
+    if (snap.todayMeta.jieQi) {
+      dateParts.push(localizeSolarTerm(snap.todayMeta.jieQi, adapter.language, false));
+    } else if (snap.todayMeta.festivals.length) {
+      dateParts.push(localizeFestival(snap.todayMeta.festivals[0], adapter.language, false));
+    }
+    todayLine.append(el(doc, 'span', 'mtj-today-text', dateParts.join(' · ')));
+    if (snap.todayMeta.holiday) {
+      todayLine.append(el(
+        doc,
+        'span',
+        snap.todayMeta.holiday.kind === 'off' ? 'mtj-pill sage' : 'mtj-pill amber',
+        formatHolidayMastheadPill(snap.todayMeta.holiday, adapter.language, dict),
+      ));
+    }
+
     const actions = el(doc, 'div', 'mtj-actions');
-    const syncBtn = el(doc, 'button', 'mtj-btn soft sm');
-    syncBtn.type = 'button';
     const hasConflict = snap.conflicts.length > 0;
     const hasSyncErr = Boolean(snap.caldavConfigured && snap.sync.error);
     const caldavSynced = Boolean(snap.caldavConfigured && snap.sync.mode === 'synced');
     const caldavBusy = Boolean(snap.caldavConfigured && (snap.sync.mode === 'pending-sync' || snap.sync.mode === 'syncing'));
+
+    const syncTip = hasConflict
+      ? fmtUi(dict['ui.masthead.syncConflictTip'], { count: snap.conflicts.length })
+      : hasSyncErr
+        ? fmtUi(dict['ui.masthead.syncErrorTip'], { error: snap.sync.error })
+        : caldavSynced
+          ? dict['ui.masthead.syncReadyTip']
+          : caldavBusy
+            ? dict['ui.masthead.syncBusyTip']
+            : snap.todoFile.readable
+              ? dict['ui.masthead.syncIdleWithTodoTip']
+              : dict['ui.masthead.syncIdleTip'];
+
+    const syncBtn = el(doc, 'button', hasConflict ? 'mtj-btn soft sm mtj-sync-trigger' : 'mtj-btn icon soft mtj-sync-trigger');
+    syncBtn.type = 'button';
+    syncBtn.title = syncTip;
+    syncBtn.setAttribute('aria-label', syncTip);
+    syncBtn.append(svgIcon(doc, 'sliders', 15));
     if (hasConflict || hasSyncErr) {
-      syncBtn.append(el(doc, 'span', 'mtj-dot bad'));
-      syncBtn.title = hasConflict
-        ? fmtUi(dict['ui.masthead.syncConflictTip'], { count: snap.conflicts.length })
-        : fmtUi(dict['ui.masthead.syncErrorTip'], { error: snap.sync.error });
+      syncBtn.append(el(doc, 'span', 'mtj-trigger-dot bad'));
     } else if (caldavSynced) {
-      syncBtn.append(el(doc, 'span', 'mtj-dot ok'));
-      syncBtn.title = dict['ui.masthead.syncReadyTip'];
+      syncBtn.append(el(doc, 'span', 'mtj-trigger-dot ok'));
     } else if (caldavBusy) {
-      syncBtn.append(el(doc, 'span', 'mtj-dot warn'));
-      syncBtn.title = dict['ui.masthead.syncBusyTip'];
-    } else {
-      syncBtn.append(svgIcon(doc, 'sliders', 14));
-      syncBtn.title = snap.todoFile.readable
-        ? dict['ui.masthead.syncIdleWithTodoTip']
-        : dict['ui.masthead.syncIdleTip'];
+      syncBtn.append(el(doc, 'span', 'mtj-trigger-dot warn'));
     }
-    syncBtn.append(
-      el(doc, 'span', '', hasConflict ? fmtUi(dict['ui.btn.syncConflict'], { count: snap.conflicts.length }) : dict['ui.btn.sync']),
-    );
-    syncBtn.addEventListener('click', () => openSyncDrawer(root, adapter, () => snapshot!, (opts) => refreshAll(opts), startCoverFraming), { signal });
+    if (hasConflict) {
+      syncBtn.append(el(doc, 'span', '', fmtUi(dict['ui.btn.syncConflict'], { count: snap.conflicts.length })));
+    }
+    syncBtn.addEventListener('click', () => openSyncDrawer(
+      root,
+      adapter,
+      () => snapshot!,
+      (opts) => refreshAll(opts),
+      startCoverFraming,
+      hasConflict ? 'sync' : undefined,
+    ), { signal });
 
     if (adapter.mode === 'mobile') {
       const currentTheme = root.dataset.mtjTheme === 'dark' ? 'dark' : 'light';
@@ -487,7 +508,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       themeBtn.type = 'button';
       themeBtn.title = currentTheme === 'dark' ? dict['ui.theme.toLight'] : dict['ui.theme.toDark'];
       themeBtn.setAttribute('aria-label', themeBtn.title);
-      themeBtn.append(svgIcon(doc, currentTheme === 'dark' ? 'sun' : 'moon', 16));
+      themeBtn.append(svgIcon(doc, currentTheme === 'dark' ? 'sun' : 'moon', 15));
       themeBtn.addEventListener('click', () => {
         const nextTheme = root.dataset.mtjTheme === 'dark' ? 'light' : 'dark';
         root.dataset.mtjTheme = nextTheme;
@@ -499,12 +520,14 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       actions.append(syncBtn);
     }
 
+    const addLabel = activeTab === 'timetable'
+      ? dict['ui.btn.addCourse']
+      : activeTab === 'todos'
+        ? dict['ui.btn.addTodo']
+        : dict['ui.btn.addRecord'];
     const addBtn = el(doc, 'button', 'mtj-btn primary sm mtj-masthead-add');
     addBtn.type = 'button';
-    addBtn.append(
-      svgIcon(doc, 'plus', 15),
-      el(doc, 'span', '', activeTab === 'timetable' ? dict['ui.btn.addCourse'] : dict['ui.btn.addRecord']),
-    );
+    addBtn.append(svgIcon(doc, 'plus', 14), el(doc, 'span', '', addLabel));
     addBtn.addEventListener('click', () => {
       if (activeTab === 'todos') {
         openTodoModal(root, adapter, snap, () => refreshAll());
@@ -516,34 +539,41 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     }, { signal });
 
     actions.append(addBtn);
-    header.append(brand, nav, actions);
+
+    if (adapter.mode === 'host') {
+      const left = el(doc, 'div', 'mtj-masthead-left');
+      left.append(nav, todayLine);
+      header.append(left, actions);
+    } else {
+      const brand = el(doc, 'div', 'mtj-brand');
+      const titles = el(doc, 'div', 'mtj-title-group');
+      titles.append(el(doc, 'h2', 'mtj-title', dict['ui.brand']), todayLine);
+      brand.append(titles);
+      header.append(brand, nav, actions);
+    }
     return header;
   }
 
-  function renderCoverStrip(snap: JournalSnapshot, dict: Record<string, string>, signal: AbortSignal): HTMLElement {
-    const isFraming = Boolean(coverUrl && coverFraming && adapter.admin);
+  function renderCoverStrip(snap: JournalSnapshot, dict: Record<string, string>, signal: AbortSignal): HTMLElement | null {
+    if (!coverUrl) return null;
+    const isFraming = Boolean(coverFraming && adapter.admin);
+    if (!isFraming && activeTab !== 'calendar') return null;
     const savedPos = clampCoverPos(snap.cover?.pos);
     const activePos = isFraming ? coverDraftPos : savedPos;
-    const strip = el(doc, 'section', coverUrl ? (isFraming ? 'mtj-cover-strip has-photo is-framing' : 'mtj-cover-strip has-photo') : 'mtj-cover-strip');
+    const strip = el(doc, 'section', isFraming ? 'mtj-cover-strip has-photo is-framing' : 'mtj-cover-strip has-photo');
 
-    if (coverUrl) {
-      if (!coverImgEl || coverImgEl.src !== coverUrl) {
-        const img = el(doc, 'img', 'mtj-cover-photo');
-        img.src = coverUrl;
-        img.alt = dict['ui.cover.alt'];
-        img.draggable = false;
-        coverImgEl = img;
-      } else {
-        coverImgEl.alt = dict['ui.cover.alt'];
-      }
-      applyCoverTransform(coverImgEl, activePos);
-      const scrim = el(doc, 'div', 'mtj-cover-scrim');
-      strip.append(coverImgEl, scrim);
+    if (!coverImgEl || coverImgEl.src !== coverUrl) {
+      const img = el(doc, 'img', 'mtj-cover-photo');
+      img.src = coverUrl;
+      img.alt = dict['ui.cover.alt'];
+      img.draggable = false;
+      coverImgEl = img;
     } else {
-      const motif = el(doc, 'div', 'mtj-cover-botanical');
-      motif.append(svgIcon(doc, 'botanical', 132));
-      strip.append(motif);
+      coverImgEl.alt = dict['ui.cover.alt'];
     }
+    applyCoverTransform(coverImgEl, activePos);
+    const scrim = el(doc, 'div', 'mtj-cover-scrim');
+    strip.append(coverImgEl, scrim);
 
     if (isFraming && coverImgEl) {
       const guide = el(doc, 'div', 'mtj-cover-guide');
@@ -695,25 +725,23 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     }
 
     const inner = el(doc, 'div', 'mtj-cover-inner');
-    const left = el(doc, 'div', 'mtj-cover-whisper');
-    left.append(svgIcon(doc, 'ribbon', 15), el(doc, 'span', '', computeMarginWhisper(snap, adapter.language, dict)));
+    const left = el(doc, 'div', 'mtj-cover-whisper', computeMarginWhisper(snap, adapter.language, dict));
     inner.append(left);
 
     if (adapter.admin) {
       const actionGroup = el(doc, 'div', 'mtj-cover-actions');
-      if (coverUrl) {
-        const adjustBtn = el(doc, 'button', 'mtj-cover-action');
-        adjustBtn.type = 'button';
-        adjustBtn.title = dict['ui.cover.adjustTip'];
-        adjustBtn.append(svgIcon(doc, 'sliders', 13), el(doc, 'span', '', dict['ui.cover.adjust']));
-        adjustBtn.addEventListener('click', () => startCoverFraming(), { signal });
-        actionGroup.append(adjustBtn);
-      }
+      const adjustBtn = el(doc, 'button', 'mtj-cover-action icon-only');
+      adjustBtn.type = 'button';
+      adjustBtn.title = dict['ui.cover.adjustTip'];
+      adjustBtn.setAttribute('aria-label', dict['ui.cover.adjust']);
+      adjustBtn.append(svgIcon(doc, 'sliders', 14));
+      adjustBtn.addEventListener('click', () => startCoverFraming(), { signal });
 
-      const coverBtn = el(doc, 'button', 'mtj-cover-action');
+      const coverBtn = el(doc, 'button', 'mtj-cover-action icon-only');
       coverBtn.type = 'button';
       coverBtn.title = dict['ui.cover.pickTip'];
-      coverBtn.append(svgIcon(doc, 'image', 13), el(doc, 'span', '', coverUrl ? dict['ui.cover.change'] : dict['ui.cover.customize']));
+      coverBtn.setAttribute('aria-label', dict['ui.cover.change']);
+      coverBtn.append(svgIcon(doc, 'image', 14));
       coverBtn.addEventListener('click', async () => {
         const picked = await adapter.admin!.pickCoverImage();
         if (!picked) return;
@@ -725,15 +753,15 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
         await refreshAll({ reloadCalendar: false });
         adapter.toast(dict['ui.cover.importedToast']);
       }, { signal });
-      actionGroup.append(coverBtn);
-      if (coverUrl) {
-        const clearBtn = el(doc, 'button', 'mtj-cover-action danger');
-        clearBtn.type = 'button';
-        clearBtn.title = dict['ui.cover.clearTip'];
-        clearBtn.append(svgIcon(doc, 'trash', 13), el(doc, 'span', '', dict['ui.cover.clear']));
-        clearBtn.addEventListener('click', () => void handleClearCover(), { signal });
-        actionGroup.append(clearBtn);
-      }
+
+      const clearBtn = el(doc, 'button', 'mtj-cover-action icon-only danger');
+      clearBtn.type = 'button';
+      clearBtn.title = dict['ui.cover.clearTip'];
+      clearBtn.setAttribute('aria-label', dict['ui.cover.clear']);
+      clearBtn.append(svgIcon(doc, 'trash', 14));
+      clearBtn.addEventListener('click', () => void handleClearCover(), { signal });
+
+      actionGroup.append(adjustBtn, coverBtn, clearBtn);
       inner.append(actionGroup);
     }
     strip.append(inner);
@@ -787,91 +815,13 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     return strip;
   }
 
-  function renderHeroStrip(snap: JournalSnapshot, dict: Record<string, string>, signal: AbortSignal): HTMLElement {
-    const grid = el(doc, 'section', 'mtj-hero-grid');
+  function renderHeroStrip(snap: JournalSnapshot, dict: Record<string, string>, signal: AbortSignal): HTMLElement | null {
     const active = snap.moments.filter((c) => !c.archived);
 
     const anniversary = active
       .filter((c) => c.kind === 'anniversary' && c.pinned)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ??
       active.find((c) => c.kind === 'anniversary');
-    const annCard = el(doc, 'div', 'mtj-hero-card anniversary');
-    const cornerTwig = el(doc, 'div', 'mtj-hero-ornament');
-    cornerTwig.append(svgIcon(doc, 'botanical', 100));
-    annCard.append(cornerTwig);
-
-    const annSeal = el(doc, 'button', 'mtj-seal-wrap mtj-seal-btn');
-    annSeal.type = 'button';
-    annSeal.title = dict['ui.hero.sealTip'];
-    annSeal.setAttribute('aria-label', dict['ui.hero.sealTip']);
-    annSeal.append(svgIcon(doc, 'seal', 46));
-
-    const stampMemoKey = `waxStamp:${snap.today}`;
-    let stampCount = adapter.getMemo<number>(stampMemoKey, 0);
-    const stampBadge = el(doc, 'span', 'mtj-wax-postmark');
-    const syncStampBadge = (animate: boolean) => {
-      if (stampCount <= 0) {
-        stampBadge.hidden = true;
-        return;
-      }
-      stampBadge.hidden = false;
-      const md = snap.today.slice(5).replace('-', '.');
-      stampBadge.textContent = stampCount > 1
-        ? fmtUi(dict['ui.hero.stampedMulti'], { md, count: stampCount })
-        : fmtUi(dict['ui.hero.stamped'], { md });
-      if (animate) {
-        stampBadge.classList.remove('pop');
-        void stampBadge.offsetWidth;
-        stampBadge.classList.add('pop');
-      }
-    };
-    syncStampBadge(false);
-
-    annSeal.addEventListener('click', () => {
-      stampCount += 1;
-      adapter.setMemo(stampMemoKey, stampCount);
-      annSeal.classList.remove('stamped');
-      void annSeal.offsetWidth;
-      annSeal.classList.add('stamped');
-      syncStampBadge(true);
-      adapter.toast(anniversary
-        ? fmtUi(dict['ui.hero.stampToastAnn'], { title: anniversary.title, label: formatTimingDisplay(anniversary, dict) })
-        : dict['ui.hero.stampToastDefault']);
-    }, { signal });
-
-    const annBody = el(doc, 'div', 'mtj-hero-body');
-    const annLabelRow = el(doc, 'div', 'mtj-hero-label-row');
-    if (anniversary) {
-      const nextMs = anniversary.timing.milestones[0];
-      annLabelRow.append(el(doc, 'p', 'mtj-hero-label', fmtUi(dict['ui.hero.annLabelDate'], { date: anniversary.date })), stampBadge);
-      const annSubText = nextMs
-        ? (nextMs.remaining === 0
-          ? fmtUi(dict['ui.hero.nextMilestoneToday'], { label: nextMs.label })
-          : fmtUi(dict['ui.hero.nextMilestoneDays'], { label: nextMs.label, days: nextMs.remaining }))
-        : (anniversary.note ? anniversary.note.replace(/\s+/g, ' ').slice(0, 48) : fmtUi(dict['ui.hero.annDefaultSub'], { date: anniversary.date }));
-      annBody.append(
-        annLabelRow,
-        el(doc, 'h3', 'mtj-hero-title', anniversary.title),
-        el(doc, 'p', 'mtj-hero-sub', annSubText),
-      );
-      const metric = el(doc, 'div', 'mtj-hero-metric');
-      metric.append(
-        el(doc, 'div', 'mtj-hero-number', formatTimingDisplay(anniversary, dict)),
-        el(doc, 'div', 'mtj-hero-unit', dict['ui.hero.annUnit']),
-      );
-      annCard.append(annSeal, annBody, metric);
-    } else {
-      annLabelRow.append(el(doc, 'p', 'mtj-hero-label', dict['ui.hero.annLabel']), stampBadge);
-      annBody.append(
-        annLabelRow,
-        el(doc, 'h3', 'mtj-hero-title', dict['ui.hero.annEmptyTitle']),
-        el(doc, 'p', 'mtj-hero-sub', dict['ui.hero.annEmptySub']),
-      );
-      const btn = el(doc, 'button', 'mtj-btn sm primary', dict['ui.hero.annEmptyBtn']);
-      btn.type = 'button';
-      btn.addEventListener('click', () => openMomentModal(root, adapter, snap, () => refreshAll(), { defaultKind: 'anniversary', defaultDate: snap.today }), { signal });
-      annCard.append(annSeal, annBody, btn);
-    }
 
     const upcoming = active
       .filter((c) => c.kind !== 'anniversary' && c.pinned)
@@ -879,12 +829,80 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       active
         .filter((c) => c.kind !== 'anniversary' && (c.kind === 'countdown' || c.timing.remaining >= 0))
         .sort((a, b) => a.timing.remaining - b.timing.remaining)[0];
-    const nextCard = el(doc, 'div', 'mtj-hero-card countdown');
-    const nextSeal = el(doc, 'div', 'mtj-seal-wrap');
-    const upcomingMark = upcoming ? resolveMomentMarkKind(upcoming) : null;
-    nextSeal.append(upcomingMark ? calendarMarkSvg(doc, upcomingMark, 36) : svgIcon(doc, 'hourglass', 36));
-    const nextBody = el(doc, 'div', 'mtj-hero-body');
+
+    if (!anniversary && !upcoming) return null;
+
+    const cards: HTMLElement[] = [];
+
+    if (anniversary) {
+      const annCard = el(doc, 'div', 'mtj-hero-card anniversary');
+      const annSeal = el(doc, 'button', 'mtj-seal-wrap mtj-seal-btn');
+      annSeal.type = 'button';
+      annSeal.title = dict['ui.hero.sealTip'];
+      annSeal.setAttribute('aria-label', dict['ui.hero.sealTip']);
+      annSeal.append(svgIcon(doc, 'seal', 38));
+
+      const stampMemoKey = `waxStamp:${snap.today}`;
+      let stampCount = adapter.getMemo<number>(stampMemoKey, 0);
+      const stampBadge = el(doc, 'span', 'mtj-wax-postmark');
+      const syncStampBadge = (animate: boolean) => {
+        if (stampCount <= 0) {
+          stampBadge.hidden = true;
+          return;
+        }
+        stampBadge.hidden = false;
+        const md = snap.today.slice(5).replace('-', '.');
+        stampBadge.textContent = stampCount > 1
+          ? fmtUi(dict['ui.hero.stampedMulti'], { md, count: stampCount })
+          : fmtUi(dict['ui.hero.stamped'], { md });
+        if (animate) {
+          stampBadge.classList.remove('pop');
+          void stampBadge.offsetWidth;
+          stampBadge.classList.add('pop');
+        }
+      };
+      syncStampBadge(false);
+
+      annSeal.addEventListener('click', () => {
+        stampCount += 1;
+        adapter.setMemo(stampMemoKey, stampCount);
+        annSeal.classList.remove('stamped');
+        void annSeal.offsetWidth;
+        annSeal.classList.add('stamped');
+        syncStampBadge(true);
+        adapter.toast(fmtUi(dict['ui.hero.stampToastAnn'], {
+          title: anniversary.title,
+          label: formatTimingDisplay(anniversary, dict),
+        }));
+      }, { signal });
+
+      const annBody = el(doc, 'div', 'mtj-hero-body');
+      const annLabelRow = el(doc, 'div', 'mtj-hero-label-row');
+      const nextMs = anniversary.timing.milestones[0];
+      annLabelRow.append(el(doc, 'p', 'mtj-hero-label', fmtUi(dict['ui.hero.annLabelDate'], { date: anniversary.date })), stampBadge);
+      const annSubText = nextMs
+        ? (nextMs.remaining === 0
+          ? fmtUi(dict['ui.hero.nextMilestoneToday'], { label: nextMs.label })
+          : fmtUi(dict['ui.hero.nextMilestoneDays'], { label: nextMs.label, days: nextMs.remaining }))
+        : (anniversary.note ? anniversary.note.replace(/\s+/g, ' ').slice(0, 48) : '');
+      annBody.append(annLabelRow, el(doc, 'h3', 'mtj-hero-title', anniversary.title));
+      if (annSubText) annBody.append(el(doc, 'p', 'mtj-hero-sub', annSubText));
+
+      const metric = el(doc, 'div', 'mtj-hero-metric');
+      metric.append(
+        el(doc, 'div', 'mtj-hero-number', formatTimingDisplay(anniversary, dict)),
+        el(doc, 'div', 'mtj-hero-unit', dict['ui.hero.annUnit']),
+      );
+      annCard.append(annSeal, annBody, metric);
+      cards.push(annCard);
+    }
+
     if (upcoming) {
+      const nextCard = el(doc, 'div', 'mtj-hero-card countdown');
+      const nextSeal = el(doc, 'div', 'mtj-seal-wrap');
+      const upcomingMark = resolveMomentMarkKind(upcoming);
+      nextSeal.append(calendarMarkSvg(doc, upcomingMark, 30));
+      const nextBody = el(doc, 'div', 'mtj-hero-body');
       const subParts = [upcoming.timing.date];
       if (upcoming.startTime) subParts.push(upcoming.startTime + (upcoming.endTime ? '–' + upcoming.endTime : ''));
       if (upcoming.progress.total) {
@@ -902,28 +920,18 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       const heroLife = renderBirthElapsedStrip(upcoming, snap.today, dict, signal, true);
       if (heroLife) nextBody.append(heroLife);
       const metric = el(doc, 'div', 'mtj-hero-metric');
-      metric.append(
-        el(doc, 'div', 'mtj-hero-number', formatTimingDisplay(upcoming, dict)),
-        el(doc, 'div', 'mtj-hero-unit', upcoming.timing.remaining < 0
+      metric.append(el(doc, 'div', 'mtj-hero-number', formatTimingDisplay(upcoming, dict)));
+      if (upcoming.timing.remaining <= 0) {
+        metric.append(el(doc, 'div', 'mtj-hero-unit', upcoming.timing.remaining < 0
           ? dict['ui.hero.unitOverdue']
-          : upcoming.timing.remaining === 0
-            ? dict['ui.hero.unitToday']
-            : dict['ui.hero.unitUpcoming']),
-      );
+          : dict['ui.hero.unitToday']));
+      }
       nextCard.append(nextSeal, nextBody, metric);
-    } else {
-      nextBody.append(
-        el(doc, 'p', 'mtj-hero-label', dict['ui.hero.nextEmptyLabel']),
-        el(doc, 'h3', 'mtj-hero-title', dict['ui.hero.nextEmptyTitle']),
-        el(doc, 'p', 'mtj-hero-sub', dict['ui.hero.nextEmptySub']),
-      );
-      const btn = el(doc, 'button', 'mtj-btn sm', dict['ui.hero.nextEmptyBtn']);
-      btn.type = 'button';
-      btn.addEventListener('click', () => openMomentModal(root, adapter, snap, () => refreshAll(), { defaultKind: 'countdown', defaultDate: snap.today }), { signal });
-      nextCard.append(nextSeal, nextBody, btn);
+      cards.push(nextCard);
     }
 
-    grid.append(annCard, nextCard);
+    const grid = el(doc, 'section', cards.length === 1 ? 'mtj-hero-grid single' : 'mtj-hero-grid');
+    for (const c of cards) grid.append(c);
     return grid;
   }
 
@@ -940,33 +948,21 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     const prevBtn = el(doc, 'button', 'mtj-btn icon soft');
     prevBtn.type = 'button';
     prevBtn.setAttribute('aria-label', dict['ui.cal.prevMonthAria']);
-    prevBtn.append(svgIcon(doc, 'chevronLeft', 16));
+    prevBtn.append(svgIcon(doc, 'chevronLeft', 15));
     prevBtn.addEventListener('click', () => void changeMonth(-1), { signal });
 
     const nextBtn = el(doc, 'button', 'mtj-btn icon soft');
     nextBtn.type = 'button';
     nextBtn.setAttribute('aria-label', dict['ui.cal.nextMonthAria']);
-    nextBtn.append(svgIcon(doc, 'chevronRight', 16));
+    nextBtn.append(svgIcon(doc, 'chevronRight', 15));
     nextBtn.addEventListener('click', () => void changeMonth(1), { signal });
 
     const todayBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.btn.today']);
     todayBtn.type = 'button';
     todayBtn.addEventListener('click', () => void jumpToday(), { signal });
 
-    nav.append(prevBtn, el(doc, 'h3', 'mtj-cal-month', formatMonthTitleLocale(cal.year, cal.month, adapter.language)), nextBtn, todayBtn);
-
-    const legend = el(doc, 'div', 'mtj-cal-legend');
-    for (const kind of CALENDAR_LEGEND_KINDS) {
-      const def = getMarkDef(kind, dict);
-      const item = el(doc, 'span', 'mtj-legend-item');
-      const iconWrap = el(doc, 'span', 'mtj-day-mark');
-      iconWrap.dataset.tone = def.tone;
-      iconWrap.dataset.kind = kind;
-      iconWrap.append(calendarMarkSvg(doc, kind, 13));
-      item.append(iconWrap, el(doc, 'span', '', def.shortLabel));
-      legend.append(item);
-    }
-    head.append(nav, legend);
+    nav.append(prevBtn, el(doc, 'h3', 'mtj-cal-month', formatMonthTitleLocale(cal.year, cal.month, adapter.language)), nextBtn);
+    head.append(nav, todayBtn);
     sheet.append(head);
 
     const weekdays = el(doc, 'div', 'mtj-weekdays');
@@ -1047,6 +1043,51 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       grid.append(cell);
     }
     sheet.append(grid);
+
+    // Essential calendar icon legend kept clean & quiet at the bottom of the calendar
+    const legendBar = el(doc, 'div', 'mtj-cal-legend-bar');
+    const primaryLegend = el(doc, 'div', 'mtj-cal-legend');
+    const appendLegendItem = (target: HTMLElement, kind: (typeof CALENDAR_LEGEND_KINDS)[number] | (typeof CALENDAR_STICKER_LEGEND_KINDS)[number]) => {
+      const def = getMarkDef(kind, dict);
+      const item = el(doc, 'span', 'mtj-legend-item');
+      item.title = def.label;
+      const iconWrap = el(doc, 'span', 'mtj-day-mark');
+      iconWrap.dataset.tone = def.tone;
+      iconWrap.dataset.kind = kind;
+      iconWrap.append(calendarMarkSvg(doc, kind, 13));
+      item.append(iconWrap, el(doc, 'span', '', def.shortLabel));
+      target.append(item);
+    };
+    for (const kind of CALENDAR_LEGEND_KINDS) appendLegendItem(primaryLegend, kind);
+
+    const offLegend = el(doc, 'span', 'mtj-legend-item mtj-legend-flag');
+    offLegend.append(el(doc, 'span', 'mtj-legend-flag-badge off', dict['ui.cal.flagOff']), el(doc, 'span', '', dict['ui.cal.legendFlagOff']));
+    const workLegend = el(doc, 'span', 'mtj-legend-item mtj-legend-flag');
+    workLegend.append(el(doc, 'span', 'mtj-legend-flag-badge work', dict['ui.cal.flagWork']), el(doc, 'span', '', dict['ui.cal.legendFlagWork']));
+    primaryLegend.append(offLegend, workLegend);
+
+    const moreToggle = el(doc, 'button', legendExpanded ? 'mtj-legend-toggle active' : 'mtj-legend-toggle');
+    moreToggle.type = 'button';
+    moreToggle.title = dict['ui.cal.legendMoreTip'];
+    moreToggle.setAttribute('aria-expanded', String(legendExpanded));
+    moreToggle.append(svgIcon(doc, 'info', 13), el(doc, 'span', '', dict['ui.cal.legendMore']));
+    moreToggle.addEventListener('click', () => {
+      legendExpanded = !legendExpanded;
+      adapter.setMemo('legendExpanded', legendExpanded);
+      render();
+    }, { signal });
+
+    const legendTopRow = el(doc, 'div', 'mtj-cal-legend-row');
+    legendTopRow.append(primaryLegend, moreToggle);
+    legendBar.append(legendTopRow);
+
+    if (legendExpanded) {
+      const stickerLegend = el(doc, 'div', 'mtj-cal-legend mtj-cal-legend-extra');
+      for (const kind of CALENDAR_STICKER_LEGEND_KINDS) appendLegendItem(stickerLegend, kind);
+      legendBar.append(stickerLegend);
+    }
+
+    sheet.append(legendBar);
     return sheet;
   }
 
@@ -1073,9 +1114,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       el(doc, 'h3', 'mtj-day-detail-title', formatDateLocale(date, adapter.language, dict)),
       el(doc, 'p', 'mtj-day-detail-sub', subLunarText),
     );
-    const addDayBtn = el(doc, 'button', 'mtj-btn sm primary');
-    addDayBtn.type = 'button';
-    addDayBtn.append(svgIcon(doc, 'plus', 14), el(doc, 'span', '', dict['ui.cal.logThisDay']));
+    const addDayBtn = iconBtn(doc, 'plus', dict['ui.cal.logThisDay'], 'soft', 15);
     addDayBtn.addEventListener('click', () => openMomentModal(root, adapter, snap, () => refreshAll(), { defaultDate: date }), { signal });
     head.append(left, addDayBtn);
     sheet.append(head);
@@ -1096,7 +1135,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       if (meta.jieQi) {
         tags.append(el(doc, 'span', 'mtj-pill gold', fmtUi(dict['ui.cal.solarTermTag'], { term: localizeSolarTerm(meta.jieQi, adapter.language, false) })));
       }
-      for (const f of meta.festivals.slice(0, 4)) {
+      for (const f of meta.festivals.slice(0, 3)) {
         tags.append(el(doc, 'span', 'mtj-pill rose', localizeFestival(f, adapter.language, false)));
       }
       sheet.append(tags);
@@ -1118,8 +1157,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
         titleRow,
         el(doc, 'div', 'mtj-mini-item-meta', reason + (card.tag ? ' · #' + card.tag : '')),
       );
-      const editBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.btn.edit']);
-      editBtn.type = 'button';
+      const editBtn = iconBtn(doc, 'edit', dict['ui.btn.edit'], 'subtle', 14);
       editBtn.addEventListener('click', () => openMomentModal(root, adapter, snap, () => refreshAll(), { card }), { signal });
       row.append(main, editBtn);
       list.append(row);
@@ -1144,38 +1182,56 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
         titleRow,
         el(doc, 'div', 'mtj-mini-item-meta', [timeStr, cls.location ? '@' + cls.location : '', cls.teacher].filter(Boolean).join(' · ')),
       );
-      const jumpBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.cal.jumpTimetable']);
-      jumpBtn.type = 'button';
+      const jumpBtn = iconBtn(doc, 'external', dict['ui.cal.jumpTimetable'], 'subtle', 14);
       jumpBtn.addEventListener('click', () => switchTab('timetable'), { signal });
       row.append(main, jumpBtn);
       list.append(row);
     }
     for (const todo of entries.todos) {
-      const row = el(doc, 'div', 'mtj-mini-item todo');
+      const row = el(doc, 'div', `mtj-mini-item todo${todo.done ? ' done' : ''}`);
+      const check = renderCheckbox(todo.done, todo.priority === 'high', false, dict, signal, async () => {
+        const res = await adapter.mutate('todo_toggle', { id: todo.id, done: !todo.done }) as {
+          repeated?: boolean;
+          nextDueDate?: string;
+        };
+        await refreshAll();
+        if (res?.repeated && res.nextDueDate) {
+          adapter.toast(fmtUi(dict['ui.todo.repeat.advancedToast'], { date: res.nextDueDate }));
+        }
+      });
       const main = el(doc, 'div', 'mtj-mini-item-main');
       const titleRow = el(doc, 'div', 'mtj-mini-item-title');
-      const iconBadge = el(doc, 'span', 'mtj-mini-icon');
-      iconBadge.dataset.tone = 'mint';
-      iconBadge.append(calendarMarkSvg(doc, 'todo', 14));
-      titleRow.append(iconBadge, el(doc, 'span', '', (todo.done ? '✓ ' : '') + todo.title));
-      const todoMeta = todo.note
+      titleRow.append(el(doc, 'span', todo.done ? 'mtj-strike' : '', todo.title));
+      const todoMetaBase = todo.note
         ? fmtUi(dict['ui.cal.todoMetaWithNote'], { note: todo.note.replace(/\s+/g, ' ').slice(0, 72) })
         : dict['ui.cal.todoMetaDue'];
+      const todoMeta = todo.repeat
+        ? `${formatTodoRepeatLabel(todo.repeat, dict)} · ${todoMetaBase}`
+        : todoMetaBase;
       main.append(
         titleRow,
         el(doc, 'div', 'mtj-mini-item-meta', todoMeta),
       );
-      row.append(main);
+      const editBtn = iconBtn(doc, 'edit', dict['ui.btn.edit'], 'subtle', 14);
+      editBtn.addEventListener('click', () => openTodoModal(root, adapter, snap, () => refreshAll(), { todo }), { signal });
+      row.append(check, main, editBtn);
       list.append(row);
     }
     for (const ft of entries.fileTodos) {
-      const row = el(doc, 'div', 'mtj-mini-item todo');
+      const isTrace = ft.status === 'removed_from_file';
+      const row = el(doc, 'div', `mtj-mini-item todo${ft.done ? ' done' : ''}`);
+      const check = renderCheckbox(ft.done, ft.priority === 'high', isTrace, dict, signal, async () => {
+        const res = await adapter.mutate('todo_toggle', { id: ft.id, done: !ft.done }) as {
+          fileWritten?: boolean;
+          fileNote?: string;
+          fileNoteCode?: 'unconfigured' | 'not_found';
+        };
+        await refreshAll();
+        notifyFileTodoToggle(res, !ft.done, dict);
+      });
       const main = el(doc, 'div', 'mtj-mini-item-main');
       const titleRow = el(doc, 'div', 'mtj-mini-item-title');
-      const iconBadge = el(doc, 'span', 'mtj-mini-icon');
-      iconBadge.dataset.tone = 'mint';
-      iconBadge.append(calendarMarkSvg(doc, 'todo', 14));
-      titleRow.append(iconBadge, el(doc, 'span', '', (ft.done ? '✓ ' : '') + ft.title));
+      titleRow.append(el(doc, 'span', ft.done ? 'mtj-strike' : '', ft.title));
       const detailPreview = ft.detail ? ft.detail.replace(/\s+/g, ' ').trim() : '';
       const ftMeta = detailPreview
         ? `${detailPreview.length > 84 ? detailPreview.slice(0, 84) + '…' : detailPreview} · todo.md`
@@ -1184,12 +1240,17 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
         titleRow,
         el(doc, 'div', 'mtj-mini-item-meta', ftMeta),
       );
-      row.append(main);
+      row.append(check, main);
+      if (!isTrace) {
+        const editBtn = iconBtn(doc, 'fileLink', dict['ui.todo.linkTagBtn'], 'subtle', 14);
+        editBtn.addEventListener('click', () => openTodoModal(root, adapter, snap, () => refreshAll(), { fileTodo: ft }), { signal });
+        row.append(editBtn);
+      }
       list.append(row);
     }
 
     if (!list.childElementCount) {
-      const empty = el(doc, 'div', 'mtj-empty');
+      const empty = el(doc, 'div', 'mtj-empty compact');
       empty.append(el(doc, 'p', '', dict['ui.cal.emptyDay']));
       sheet.append(empty);
     } else {
@@ -1208,13 +1269,17 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     const article = el(doc, 'article', `mtj-moment-card ${card.kind}${overdue ? ' overdue' : ''}`);
 
     const top = el(doc, 'div', 'mtj-moment-top');
-    const left = el(doc, 'div');
-    const meta = el(doc, 'div', 'mtj-moment-meta');
+    const left = el(doc, 'div', 'mtj-moment-main');
     const markKind = resolveMomentMarkKind(card);
-    const kindText = markKind === 'birthday' ? dict['ui.mark.birthday'] : kindLabel(card.kind, dict);
-    const kindTone = markKind === 'birthday' ? 'rose' : KIND_TONE[card.kind];
-    const kindPill = el(doc, 'span', 'mtj-pill ' + kindTone);
-    kindPill.append(calendarMarkSvg(doc, markKind, 13), el(doc, 'span', '', kindText));
+    const def = getMarkDef(markKind, dict);
+
+    const titleLine = el(doc, 'div', 'mtj-moment-title-row');
+    const kindIcon = el(doc, 'span', 'mtj-mini-icon');
+    kindIcon.dataset.tone = def.tone;
+    kindIcon.title = def.label;
+    kindIcon.append(calendarMarkSvg(doc, markKind, 15));
+    titleLine.append(kindIcon, el(doc, 'h4', 'mtj-moment-title', formatBirthdayDisplayTitle(card, undefined, dict)));
+
     const cardDateText = card.isBirthday && card.birthYear === undefined
       ? (card.frequency === 'lunar-yearly' && card.lunar
         ? fmtUi(dict['ui.moment.birthdayDateLunar'], {
@@ -1227,17 +1292,82 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
           day: Number(card.date.slice(8, 10)),
         }))
       : card.date + (card.startTime ? ' ' + card.startTime + (card.endTime ? '–' + card.endTime : '') : '');
-    meta.append(
-      kindPill,
-      el(doc, 'span', 'mtj-mini-item-meta', cardDateText),
-    );
-    if (card.pinned) meta.append(el(doc, 'span', 'mtj-pill rose', dict['ui.moment.pinned']));
-    if (card.tag) meta.append(el(doc, 'span', 'mtj-pill', '#' + card.tag));
-    if (card.kind === 'recurring' && card.frequency) meta.append(el(doc, 'span', 'mtj-pill sage', freqLabel(card.frequency, dict)));
 
-    left.append(meta, el(doc, 'h4', 'mtj-moment-title', formatBirthdayDisplayTitle(card, undefined, dict)));
+    const metaParts = [cardDateText];
+    if (card.kind === 'recurring' && card.frequency) metaParts.push(freqLabel(card.frequency, dict));
+    if (card.tag) metaParts.push('#' + card.tag);
+    const metaLine = el(doc, 'div', 'mtj-moment-meta', metaParts.join(' · '));
+
+    left.append(titleLine, metaLine);
+
+    const right = el(doc, 'div', 'mtj-moment-side');
     const readout = el(doc, 'div', 'mtj-moment-readout', formatTimingDisplay(card, dict));
-    top.append(left, readout);
+
+    const actions = el(doc, 'div', 'mtj-card-actions');
+    const pinBtn = iconBtn(
+      doc,
+      'pin',
+      card.pinned ? dict['ui.moment.unpin'] : dict['ui.moment.pin'],
+      card.pinned ? 'active' : '',
+      14,
+    );
+    pinBtn.addEventListener('click', async () => {
+      pinBtn.disabled = true;
+      try {
+        await adapter.mutate('moment_update', { id: card.id, pinned: !card.pinned });
+        if (adapter.signal.aborted) return;
+        await refreshAll();
+      } catch (e) {
+        adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+        pinBtn.disabled = false;
+      }
+    }, { signal });
+
+    const addTodoBtn = iconBtn(doc, 'plus', dict['ui.moment.addTodo'], '', 14);
+    addTodoBtn.addEventListener('click', () => openTodoModal(root, adapter, snap, () => refreshAll(), { linkedMomentId: card.id }), { signal });
+
+    const editBtn = iconBtn(doc, 'edit', dict['ui.btn.edit'], '', 14);
+    editBtn.addEventListener('click', () => openMomentModal(root, adapter, snap, () => refreshAll(), { card }), { signal });
+
+    const archiveBtn = iconBtn(
+      doc,
+      card.archived ? 'restore' : 'archive',
+      card.archived ? dict['ui.moment.restore'] : dict['ui.moment.archive'],
+      '',
+      14,
+    );
+    archiveBtn.addEventListener('click', async () => {
+      archiveBtn.disabled = true;
+      try {
+        await adapter.mutate('moment_update', { id: card.id, archived: !card.archived });
+        if (adapter.signal.aborted) return;
+        await refreshAll();
+        adapter.toast(card.archived ? dict['ui.moment.restoredToast'] : dict['ui.moment.archivedToast']);
+      } catch (e) {
+        adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+        archiveBtn.disabled = false;
+      }
+    }, { signal });
+
+    const delBtn = iconBtn(doc, 'trash', dict['ui.btn.delete'], 'danger', 14);
+    delBtn.addEventListener('click', async () => {
+      const msg = card.progress.total ? dict['ui.moment.deleteBodyLinked'] : dict['ui.moment.deleteBodyPlain'];
+      if (!await adapter.confirm(fmtUi(dict['ui.moment.deleteTitle'], { title: card.title }), msg, true)) return;
+      delBtn.disabled = true;
+      try {
+        await adapter.mutate('moment_delete', { id: card.id });
+        if (adapter.signal.aborted) return;
+        await refreshAll();
+        adapter.toast(dict['ui.moment.deletedToast']);
+      } catch (e) {
+        adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+        delBtn.disabled = false;
+      }
+    }, { signal });
+
+    actions.append(pinBtn, addTodoBtn, editBtn, archiveBtn, delBtn);
+    right.append(readout, actions);
+    top.append(left, right);
     article.append(top);
 
     const lifeStrip = renderBirthElapsedStrip(card, snap.today, dict, signal, false);
@@ -1274,42 +1404,6 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       article.append(prog);
     }
 
-    const actions = el(doc, 'div', 'mtj-card-actions');
-    const pinBtn = el(doc, 'button', 'mtj-btn sm soft', card.pinned ? dict['ui.moment.unpin'] : dict['ui.moment.pin']);
-    pinBtn.type = 'button';
-    pinBtn.addEventListener('click', async () => {
-      await adapter.mutate('moment_update', { id: card.id, pinned: !card.pinned });
-      await refreshAll();
-    }, { signal });
-
-    const addTodoBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.moment.addTodo']);
-    addTodoBtn.type = 'button';
-    addTodoBtn.addEventListener('click', () => openTodoModal(root, adapter, snap, () => refreshAll(), { linkedMomentId: card.id }), { signal });
-
-    const editBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.btn.edit']);
-    editBtn.type = 'button';
-    editBtn.addEventListener('click', () => openMomentModal(root, adapter, snap, () => refreshAll(), { card }), { signal });
-
-    const archiveBtn = el(doc, 'button', 'mtj-btn sm soft', card.archived ? dict['ui.moment.restore'] : dict['ui.moment.archive']);
-    archiveBtn.type = 'button';
-    archiveBtn.addEventListener('click', async () => {
-      await adapter.mutate('moment_update', { id: card.id, archived: !card.archived });
-      await refreshAll();
-      adapter.toast(card.archived ? dict['ui.moment.restoredToast'] : dict['ui.moment.archivedToast']);
-    }, { signal });
-
-    const delBtn = el(doc, 'button', 'mtj-btn sm danger', dict['ui.btn.delete']);
-    delBtn.type = 'button';
-    delBtn.addEventListener('click', async () => {
-      const msg = card.progress.total ? dict['ui.moment.deleteBodyLinked'] : dict['ui.moment.deleteBodyPlain'];
-      if (!await adapter.confirm(fmtUi(dict['ui.moment.deleteTitle'], { title: card.title }), msg, true)) return;
-      await adapter.mutate('moment_delete', { id: card.id });
-      await refreshAll();
-      adapter.toast(dict['ui.moment.deletedToast']);
-    }, { signal });
-
-    actions.append(pinBtn, addTodoBtn, editBtn, archiveBtn, delBtn);
-    article.append(actions);
     return article;
   }
 
@@ -1341,9 +1435,8 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       momentFilter === 'archived' ? card.archived : (!card.archived && (!momentFilter || card.kind === momentFilter)));
 
     if (!visible.length) {
-      const empty = el(doc, 'div', 'mtj-empty');
+      const empty = el(doc, 'div', 'mtj-empty compact');
       empty.append(
-        svgIcon(doc, 'sparkle', 26),
         el(doc, 'p', '', momentFilter ? dict['ui.moment.emptyFiltered'] : dict['ui.moment.emptyAll']),
       );
       sheet.append(empty);
@@ -1356,10 +1449,32 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     return sheet;
   }
 
-  function renderCheckbox(checked: boolean, high: boolean, disabled: boolean, signal: AbortSignal, onToggle: () => Promise<void>): HTMLButtonElement {
+  function notifyFileTodoToggle(
+    res: { fileWritten?: boolean; fileNote?: string; fileNoteCode?: 'unconfigured' | 'not_found' } | undefined,
+    nextDone: boolean,
+    dict: Record<string, string>,
+  ) {
+    if (res?.fileWritten) adapter.toast(dict['ui.todo.fileWrittenToast']);
+    else if (res?.fileNoteCode === 'unconfigured') adapter.toast(dict['ui.todo.fileNoteUnconfigured']);
+    else if (res?.fileNoteCode === 'not_found') adapter.toast(dict['ui.todo.fileNoteNotFound']);
+    else if (res?.fileNote) adapter.toast(res.fileNote);
+    else adapter.toast(nextDone ? dict['ui.todo.fileCheckedToast'] : dict['ui.todo.fileReopenedToast']);
+  }
+
+  function renderCheckbox(
+    checked: boolean,
+    high: boolean,
+    disabled: boolean,
+    dict: Record<string, string>,
+    signal: AbortSignal,
+    onToggle: () => Promise<void>,
+  ): HTMLButtonElement {
     const btn = el(doc, 'button', `mtj-checkbox-btn${checked ? ' checked' : ''}${high ? ' high' : ''}`);
     btn.type = 'button';
     btn.disabled = disabled;
+    const tip = checked ? dict['ui.todo.markOpenTip'] : dict['ui.todo.markDoneTip'];
+    btn.title = tip;
+    btn.setAttribute('aria-label', tip);
     btn.setAttribute('role', 'checkbox');
     btn.setAttribute('aria-checked', String(checked));
     btn.append(svgIcon(doc, 'check', 14));
@@ -1378,25 +1493,50 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     courseMap: ReturnType<typeof courseTitleMapUi>,
     dict: Record<string, string>,
     signal: AbortSignal,
+    doneHistoryMode = false,
   ): HTMLElement {
-    const row = el(doc, 'div', `mtj-todo-row${todo.done ? ' done' : ''}`);
-    const check = renderCheckbox(todo.done, todo.priority === 'high', false, signal, async () => {
-      await adapter.mutate('todo_toggle', { id: todo.id, done: !todo.done });
-      await refreshAll();
-    });
+    const isRepeatTrace = doneHistoryMode && Boolean(todo.repeat);
+    const row = el(doc, 'div', `mtj-todo-row${todo.done || isRepeatTrace ? ' done' : ''}`);
+    let leadControl: HTMLElement;
+    if (isRepeatTrace) {
+      const doneBadge = el(doc, 'span', 'mtj-checkbox-btn checked static');
+      doneBadge.title = dict['ui.todo.repeat.completedBadge'];
+      doneBadge.setAttribute('aria-label', dict['ui.todo.repeat.completedBadge']);
+      doneBadge.append(svgIcon(doc, 'check', 14));
+      leadControl = doneBadge;
+    } else {
+      leadControl = renderCheckbox(todo.done, todo.priority === 'high', false, dict, signal, async () => {
+        const res = await adapter.mutate('todo_toggle', { id: todo.id, done: !todo.done }) as {
+          repeated?: boolean;
+          nextDueDate?: string;
+        };
+        await refreshAll();
+        if (res?.repeated && res.nextDueDate) {
+          adapter.toast(fmtUi(dict['ui.todo.repeat.advancedToast'], { date: res.nextDueDate }));
+        }
+      });
+    }
 
     const body = el(doc, 'div', 'mtj-todo-body');
     body.append(el(doc, 'div', 'mtj-todo-title', todo.title));
     const meta = el(doc, 'div', 'mtj-todo-meta');
     if (todo.priority === 'high') meta.append(el(doc, 'span', 'mtj-pill rose', dict['ui.todo.priority.high']));
-    if (todo.priority === 'low') meta.append(el(doc, 'span', 'mtj-pill', dict['ui.todo.priority.low']));
+    if (todo.repeat) {
+      const repTag = el(doc, 'span', 'mtj-repeat-tag');
+      repTag.append(svgIcon(doc, 'ribbon', 12), el(doc, 'span', '', formatTodoRepeatLabel(todo.repeat, dict)));
+      if (todo.completedCount) {
+        repTag.append(el(doc, 'span', 'mtj-repeat-cnt', fmtUi(dict['ui.todo.repeat.count'], { count: todo.completedCount })));
+      }
+      meta.append(repTag);
+    }
     if (todo.dueDate) {
-      meta.append(el(
-        doc,
-        'span',
-        todo.dueDate < snap.today && !todo.done ? 'mtj-pill amber' : 'mtj-pill gold',
-        fmtUi(dict['ui.todo.duePrefix'], { date: todo.dueDate }),
-      ));
+      if (isRepeatTrace) {
+        meta.append(el(doc, 'span', 'mtj-meta-txt', fmtUi(dict['ui.todo.repeat.nextDue'], { date: todo.dueDate })));
+      } else if (todo.dueDate < snap.today && !todo.done) {
+        meta.append(el(doc, 'span', 'mtj-pill amber', fmtUi(dict['ui.todo.duePrefix'], { date: todo.dueDate })));
+      } else {
+        meta.append(el(doc, 'span', 'mtj-meta-txt', fmtUi(dict['ui.todo.duePrefix'], { date: todo.dueDate })));
+      }
     }
     if (todo.linkedMomentId && momentTitleMap.has(todo.linkedMomentId)) {
       meta.append(el(doc, 'span', 'mtj-pill plum', fmtUi(dict['ui.todo.cardPrefix'], { title: momentTitleMap.get(todo.linkedMomentId)! })));
@@ -1407,24 +1547,48 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       cp.dataset.tone = c.color;
       meta.append(cp);
     }
-    if (todo.done && todo.doneAt) meta.append(el(doc, 'span', '', fmtUi(dict['ui.todo.doneAt'], { date: todo.doneAt.slice(0, 10) })));
+    if (todo.priority === 'low') meta.append(el(doc, 'span', 'mtj-meta-txt', dict['ui.todo.priority.low']));
+    if ((todo.done || isRepeatTrace) && todo.doneAt) {
+      meta.append(el(doc, 'span', 'mtj-meta-txt', fmtUi(dict['ui.todo.doneAt'], { date: todo.doneAt.slice(0, 10) })));
+    }
     if (meta.childElementCount) body.append(meta);
     if (todo.note) body.append(el(doc, 'div', 'mtj-todo-detail', todo.note));
 
     const ops = el(doc, 'div', 'mtj-todo-ops');
-    const editBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.btn.edit']);
-    editBtn.type = 'button';
+    if (isRepeatTrace && todo.history?.length) {
+      const undoBtn = iconBtn(doc, 'restore', dict['ui.todo.repeat.undoBtn'], 'subtle', 14);
+      undoBtn.addEventListener('click', async () => {
+        undoBtn.disabled = true;
+        try {
+          await adapter.mutate('todo_toggle', { id: todo.id, done: false });
+          if (adapter.signal.aborted) return;
+          await refreshAll();
+          adapter.toast(dict['ui.todo.repeat.rolledBackToast']);
+        } catch (e) {
+          adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+          undoBtn.disabled = false;
+        }
+      }, { signal });
+      ops.append(undoBtn);
+    }
+    const editBtn = iconBtn(doc, 'edit', dict['ui.btn.edit'], 'subtle', 14);
     editBtn.addEventListener('click', () => openTodoModal(root, adapter, snap, () => refreshAll(), { todo }), { signal });
-    const delBtn = el(doc, 'button', 'mtj-btn sm danger', dict['ui.btn.delete']);
-    delBtn.type = 'button';
+    const delBtn = iconBtn(doc, 'trash', dict['ui.btn.delete'], 'subtle danger', 14);
     delBtn.addEventListener('click', async () => {
       if (!await adapter.confirm(fmtUi(dict['ui.todo.deleteTitle'], { title: todo.title }), dict['ui.todo.deleteBody'], true)) return;
-      await adapter.mutate('todo_delete', { id: todo.id });
-      await refreshAll();
+      delBtn.disabled = true;
+      try {
+        await adapter.mutate('todo_delete', { id: todo.id });
+        if (adapter.signal.aborted) return;
+        await refreshAll();
+      } catch (e) {
+        adapter.toast(e instanceof Error ? e.message : String(e), 'bad');
+        delBtn.disabled = false;
+      }
     }, { signal });
     ops.append(editBtn, delBtn);
 
-    row.append(check, body, ops);
+    row.append(leadControl, body, ops);
     return row;
   }
 
@@ -1438,26 +1602,21 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
   ): HTMLElement {
     const isTrace = entry.status === 'removed_from_file';
     const row = el(doc, 'div', `mtj-todo-row${entry.done ? ' done' : ''}${isTrace ? ' trace' : ''}`);
-    const check = renderCheckbox(entry.done, entry.priority === 'high', isTrace, signal, async () => {
+    const check = renderCheckbox(entry.done, entry.priority === 'high', isTrace, dict, signal, async () => {
       const res = await adapter.mutate('todo_toggle', { id: entry.id, done: !entry.done }) as {
         fileWritten?: boolean;
         fileNote?: string;
         fileNoteCode?: 'unconfigured' | 'not_found';
       };
       await refreshAll();
-      if (res?.fileWritten) adapter.toast(dict['ui.todo.fileWrittenToast']);
-      else if (res?.fileNoteCode === 'unconfigured') adapter.toast(dict['ui.todo.fileNoteUnconfigured']);
-      else if (res?.fileNoteCode === 'not_found') adapter.toast(dict['ui.todo.fileNoteNotFound']);
-      else if (res?.fileNote) adapter.toast(res.fileNote);
-      else adapter.toast(!entry.done ? dict['ui.todo.fileCheckedToast'] : dict['ui.todo.fileReopenedToast']);
+      notifyFileTodoToggle(res, !entry.done, dict);
     });
 
     const body = el(doc, 'div', 'mtj-todo-body');
     body.append(el(doc, 'div', 'mtj-todo-title', entry.title));
     const meta = el(doc, 'div', 'mtj-todo-meta');
-    meta.append(el(doc, 'span', 'mtj-pill', 'todo.md'));
     if (entry.priority === 'high') meta.append(el(doc, 'span', 'mtj-pill rose', dict['ui.todo.priority.high']));
-    if (entry.dueDate) meta.append(el(doc, 'span', 'mtj-pill gold', fmtUi(dict['ui.todo.datePrefix'], { date: entry.dueDate })));
+    if (entry.dueDate) meta.append(el(doc, 'span', 'mtj-meta-txt', fmtUi(dict['ui.todo.datePrefix'], { date: entry.dueDate })));
     if (entry.linkedMomentId && momentTitleMap.has(entry.linkedMomentId)) {
       meta.append(el(doc, 'span', 'mtj-pill plum', fmtUi(dict['ui.todo.cardPrefix'], { title: momentTitleMap.get(entry.linkedMomentId)! })));
     }
@@ -1467,7 +1626,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       cp.dataset.tone = c.color;
       meta.append(cp);
     }
-    if (entry.done && entry.doneAt) meta.append(el(doc, 'span', 'mtj-pill sage', fmtUi(dict['ui.todo.doneAt'], { date: entry.doneAt.slice(0, 10) })));
+    if (entry.done && entry.doneAt) meta.append(el(doc, 'span', 'mtj-meta-txt', fmtUi(dict['ui.todo.doneAt'], { date: entry.doneAt.slice(0, 10) })));
     if (isTrace) {
       meta.append(el(
         doc,
@@ -1478,9 +1637,9 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
           : dict['ui.todo.removedTrace'],
       ));
     } else if (entry.done && !entry.fileChecked) {
-      meta.append(el(doc, 'span', '', dict['ui.todo.markedDoneInJournal']));
+      meta.append(el(doc, 'span', 'mtj-meta-txt', dict['ui.todo.markedDoneInJournal']));
     }
-    body.append(meta);
+    if (meta.childElementCount) body.append(meta);
 
     if (entry.detail) {
       const expanded = expandedFileIds.has(entry.id);
@@ -1488,9 +1647,8 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
         body.append(el(doc, 'div', 'mtj-todo-detail', entry.detail));
       }
       if (entry.detail.length > 72) {
-        const moreBtn = el(doc, 'button', 'mtj-btn sm soft', expanded ? dict['ui.todo.collapse'] : dict['ui.todo.expand']);
+        const moreBtn = el(doc, 'button', 'mtj-link-btn', expanded ? dict['ui.todo.collapse'] : dict['ui.todo.expand']);
         moreBtn.type = 'button';
-        moreBtn.style.marginTop = '6px';
         moreBtn.addEventListener('click', () => {
           if (expanded) expandedFileIds.delete(entry.id);
           else expandedFileIds.add(entry.id);
@@ -1502,8 +1660,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
 
     const ops = el(doc, 'div', 'mtj-todo-ops');
     if (!isTrace) {
-      const editBtn = el(doc, 'button', 'mtj-btn sm soft', dict['ui.todo.linkTagBtn']);
-      editBtn.type = 'button';
+      const editBtn = iconBtn(doc, 'fileLink', dict['ui.todo.linkTagBtn'], 'subtle', 14);
       editBtn.addEventListener('click', () => openTodoModal(root, adapter, snap, () => refreshAll(), { fileTodo: entry }), { signal });
       ops.append(editBtn);
     }
@@ -1593,33 +1750,53 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
 
     const activeFileTodos = snap.fileTodos.filter((f) => f.status === 'active');
     const traceFileTodos = snap.fileTodos.filter((f) => f.status === 'removed_from_file');
+    const hasFileScope = Boolean(snap.todoFile.configured || activeFileTodos.length > 0 || traceFileTodos.length > 0);
+    if (!hasFileScope && (todoFilter === 'file' || todoFilter === 'traces' || todoFilter === 'journal')) {
+      todoFilter = 'open';
+    }
+
+    const filterRow = el(doc, 'div', 'mtj-todo-filter-bar');
     const filterBar = el(doc, 'div', 'mtj-filter-row');
-    const tabs: Array<{ id: typeof todoFilter; label: string }> = [
-      { id: 'open', label: dict['ui.todo.filterOpen'] },
-      { id: 'journal', label: fmtUi(dict['ui.todo.filterJournal'], { count: snap.todos.length }) },
-      { id: 'file', label: fmtUi(dict['ui.todo.filterFile'], { count: activeFileTodos.length }) },
-      { id: 'done', label: dict['ui.todo.filterDone'] },
-      { id: 'traces', label: fmtUi(dict['ui.todo.filterTraces'], { count: traceFileTodos.length }) },
-    ];
+    const tabs: Array<{ id: typeof todoFilter; label: string }> = hasFileScope
+      ? [
+        { id: 'open', label: dict['ui.todo.filterOpen'] },
+        { id: 'journal', label: fmtUi(dict['ui.todo.filterJournal'], { count: snap.todos.length }) },
+        { id: 'file', label: fmtUi(dict['ui.todo.filterFile'], { count: activeFileTodos.length }) },
+        { id: 'done', label: dict['ui.todo.filterDone'] },
+        ...(traceFileTodos.length > 0 ? [{ id: 'traces' as const, label: fmtUi(dict['ui.todo.filterTraces'], { count: traceFileTodos.length }) }] : []),
+      ]
+      : [
+        { id: 'open', label: dict['ui.todo.filterOpen'] },
+        { id: 'done', label: dict['ui.todo.filterDone'] },
+      ];
     for (const tab of tabs) {
       const chip = el(doc, 'button', todoFilter === tab.id ? 'mtj-chip active' : 'mtj-chip', tab.label);
       chip.type = 'button';
       chip.addEventListener('click', () => { todoFilter = tab.id; adapter.setMemo('todoFilter', tab.id); render(); }, { signal });
       filterBar.append(chip);
     }
-    wrap.append(filterBar);
+    filterRow.append(filterBar);
+
+    if (!snap.todoFile.configured && adapter.admin) {
+      const linkBtn = el(doc, 'button', 'mtj-link-btn mtj-inline-link');
+      linkBtn.type = 'button';
+      linkBtn.append(svgIcon(doc, 'clip', 13), el(doc, 'span', '', dict['ui.todo.linkFooter']));
+      linkBtn.addEventListener('click', () => openSyncDrawer(root, adapter, () => snapshot!, (opts) => refreshAll(opts), startCoverFraming, 'connect'), { signal });
+      filterRow.append(linkBtn);
+    }
+    wrap.append(filterRow);
 
     if (todoFilter === 'traces') {
       const group = el(doc, 'section', 'mtj-todo-group');
       const head = el(doc, 'div', 'mtj-todo-group-head');
       const titleStack = el(doc, 'div', 'mtj-head-stack');
       const hTitle = el(doc, 'h3', 'mtj-todo-group-title');
-      hTitle.append(svgIcon(doc, 'trace', 16), el(doc, 'span', '', dict['ui.todo.tracesTitle']));
+      hTitle.append(svgIcon(doc, 'trace', 15), el(doc, 'span', '', dict['ui.todo.tracesTitle']));
       titleStack.append(hTitle, el(doc, 'p', 'mtj-desc', dict['ui.todo.tracesDesc']));
       head.append(titleStack, el(doc, 'span', 'mtj-pill', dict['ui.todo.tracesPill']));
       group.append(head);
       if (!traceFileTodos.length) {
-        const empty = el(doc, 'div', 'mtj-empty');
+        const empty = el(doc, 'div', 'mtj-empty compact');
         empty.append(el(doc, 'p', '', dict['ui.todo.tracesEmpty']));
         group.append(empty);
       } else {
@@ -1632,25 +1809,35 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     }
 
     const showJournal = todoFilter === 'open' || todoFilter === 'journal' || todoFilter === 'done';
-    const showFile = todoFilter === 'open' || todoFilter === 'file' || todoFilter === 'done';
+    const showFile = hasFileScope && (todoFilter === 'open' || todoFilter === 'file' || todoFilter === 'done');
 
     if (showJournal) {
-      const items = snap.todos.filter((t) =>
-        todoFilter === 'open' ? !t.done : todoFilter === 'done' ? t.done : true);
+      const items = snap.todos
+        .filter((t) =>
+          todoFilter === 'open'
+            ? !t.done
+            : todoFilter === 'done'
+              ? (t.done || (Boolean(t.repeat) && (t.completedCount ?? 0) > 0))
+              : true)
+        .sort((a, b) =>
+          todoFilter === 'done'
+            ? (b.doneAt ?? b.updatedAt).localeCompare(a.doneAt ?? a.updatedAt)
+            : 0);
       const group = el(doc, 'section', 'mtj-todo-group');
       const head = el(doc, 'div', 'mtj-todo-group-head');
       const hTitle = el(doc, 'h3', 'mtj-todo-group-title');
-      hTitle.append(svgIcon(doc, 'todo', 16), el(doc, 'span', '', dict['ui.todo.journalTitle']));
-      head.append(hTitle, el(doc, 'span', 'mtj-pill rose', fmtUi(dict['ui.todo.countPill'], { count: items.length })));
+      hTitle.append(svgIcon(doc, 'todo', 15), el(doc, 'span', '', dict['ui.todo.journalTitle']));
+      head.append(hTitle, el(doc, 'span', 'mtj-meta-txt', fmtUi(dict['ui.todo.countPill'], { count: items.length })));
       group.append(head);
 
       if (!items.length) {
-        const empty = el(doc, 'div', 'mtj-empty');
+        const empty = el(doc, 'div', 'mtj-empty compact');
         empty.append(el(doc, 'p', '', todoFilter === 'done' ? dict['ui.todo.journalEmptyDone'] : dict['ui.todo.journalEmptyOpen']));
         group.append(empty);
       } else {
         const list = el(doc, 'div', 'mtj-todo-list');
-        for (const todo of items) list.append(renderJournalTodoRow(snap, todo, momentTitleMap, courseMap, dict, signal));
+        const doneMode = todoFilter === 'done';
+        for (const todo of items) list.append(renderJournalTodoRow(snap, todo, momentTitleMap, courseMap, dict, signal, doneMode));
         group.append(list);
       }
       wrap.append(group);
@@ -1662,7 +1849,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       const group = el(doc, 'section', 'mtj-todo-group');
       const head = el(doc, 'div', 'mtj-todo-group-head');
       const hTitle = el(doc, 'h3', 'mtj-todo-group-title');
-      hTitle.append(svgIcon(doc, 'clip', 16), el(doc, 'span', '', dict['ui.todo.fileTitle']));
+      hTitle.append(svgIcon(doc, 'clip', 15), el(doc, 'span', '', dict['ui.todo.fileTitle']));
       const modePill = snap.todoFile.configured
         ? el(doc, 'span', snap.todoFile.writeBack ? 'mtj-pill gold' : 'mtj-pill sage',
           snap.todoFile.writeBack ? dict['ui.todo.modeWriteBack'] : dict['ui.todo.modeReadOnly'])
@@ -1670,18 +1857,8 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       head.append(hTitle, modePill);
       group.append(head);
 
-      if (!snap.todoFile.configured) {
-        const empty = el(doc, 'div', 'mtj-empty');
-        empty.append(el(doc, 'p', '', dict['ui.todo.fileUnconfigured']));
-        if (adapter.admin) {
-          const btn = el(doc, 'button', 'mtj-btn sm primary', dict['ui.todo.fileLinkNow']);
-          btn.type = 'button';
-          btn.addEventListener('click', () => openSyncDrawer(root, adapter, () => snapshot!, (opts) => refreshAll(opts), startCoverFraming), { signal });
-          empty.append(btn);
-        }
-        group.append(empty);
-      } else if (!items.length) {
-        const empty = el(doc, 'div', 'mtj-empty');
+      if (!items.length) {
+        const empty = el(doc, 'div', 'mtj-empty compact');
         empty.append(el(doc, 'p', '', todoFilter === 'done' ? dict['ui.todo.fileEmptyDone'] : dict['ui.todo.fileEmptyOpen']));
         group.append(empty);
       } else {
@@ -1773,7 +1950,8 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     const snap = snapshot;
     const frag = doc.createDocumentFragment();
     frag.append(renderMasthead(snap, dict, signal));
-    frag.append(renderCoverStrip(snap, dict, signal));
+    const coverStrip = renderCoverStrip(snap, dict, signal);
+    if (coverStrip) frag.append(coverStrip);
 
     if (snap.conflicts.length > 0) {
       const banner = el(doc, 'div', 'mtj-conflict-banner');
@@ -1784,7 +1962,7 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
       );
       const resolveBtn = el(doc, 'button', 'mtj-btn sm primary', dict['ui.conflict.bannerBtn']);
       resolveBtn.type = 'button';
-      resolveBtn.addEventListener('click', () => openSyncDrawer(root, adapter, () => snapshot!, (opts) => refreshAll(opts), startCoverFraming), { signal });
+      resolveBtn.addEventListener('click', () => openSyncDrawer(root, adapter, () => snapshot!, (opts) => refreshAll(opts), startCoverFraming, 'sync'), { signal });
       banner.append(msg, resolveBtn);
       frag.append(banner);
     }
@@ -1793,7 +1971,8 @@ export function mountKeepsakeJournal(hostEl: HTMLElement, adapter: JournalAdapte
     tabAnimate = false;
 
     if (activeTab === 'calendar') {
-      stage.append(renderHeroStrip(snap, dict, signal));
+      const hero = renderHeroStrip(snap, dict, signal);
+      if (hero) stage.append(hero);
       const spread = el(doc, 'div', 'mtj-spread');
       if (calendar) {
         spread.append(renderCalendarBoard(snap, calendar, dict, signal));

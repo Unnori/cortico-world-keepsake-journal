@@ -4,6 +4,7 @@
  */
 import enLocale from '../locales/en.json' with { type: 'json' };
 import zhLocale from '../locales/zh.json' with { type: 'json' };
+import type { TodoRepeat } from '../model.ts';
 
 export type UiLocaleKey = keyof typeof zhLocale;
 
@@ -26,4 +27,18 @@ export function fmtUi(template: string, vars?: Record<string, string | number>):
   return template.replace(/\{([A-Za-z0-9_.-]+)\}/g, (raw, name: string) =>
     Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : raw,
   );
+}
+
+export function formatTodoRepeatLabel(
+  repeat: Pick<TodoRepeat, 'unit' | 'interval'>,
+  dict: Record<string, string>,
+): string {
+  const n = Math.max(1, repeat.interval || 1);
+  if (n === 1) return dict[`ui.todo.repeat.${repeat.unit}`];
+  const key = repeat.unit === 'daily'
+    ? 'ui.todo.repeat.everyDays'
+    : repeat.unit === 'weekly'
+      ? 'ui.todo.repeat.everyWeeks'
+      : 'ui.todo.repeat.everyMonths';
+  return fmtUi(dict[key], { n });
 }
